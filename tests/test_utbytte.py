@@ -39,3 +39,21 @@ def test_velg_respekterer_sektorgrense():
 def test_irr_flat():
     kurve = [{"v": 3000 * 12}] * 12
     assert abs(u.irr(kurve, "v")) < 0.01
+
+
+def test_varsle_hold_sender_bare_nye(monkeypatch):
+    import sqlite3
+
+    from src import hjerne_kjor as hk
+    from src.hjerne import simuler
+
+    sendt = []
+    monkeypatch.setattr(hk, "send", lambda t, **k: sendt.append(t) or True)
+    con = sqlite3.connect(":memory:")
+    f = lambda n: {"nokkel": n, "anbefalt": 1, "pred": 0.02, "navn": n, "yahoo": "X.OL", "ut_dato": "2027-02-10",  # noqa: E731
+                   "inn_dato": "2026-12-02", "limit": 10.0, "stopp": 8.0, "sikkerhet": 0.7, "beskrivelse": "test"}
+    p = simuler.Param(horisont=50, stopp_atr=4.0)
+    assert hk.varsle_hold(con, simuler.Resultat(forslag=[f("a")]), p) == 0  # første gang: bare merk
+    assert hk.varsle_hold(con, simuler.Resultat(forslag=[f("a"), f("b")]), p) == 1
+    assert "Langsiktig forslag: kjøp b" in sendt[0] and "Hold i 50 børsdager" in sendt[0]
+    assert hk.varsle_hold(con, simuler.Resultat(forslag=[f("a"), f("b")]), p) == 0

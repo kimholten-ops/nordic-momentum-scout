@@ -16,7 +16,8 @@ from dataclasses import asdict
 from datetime import datetime
 
 from src import db, marked
-from src.config import HJERNE_HORISONT_LANG, HJERNE_VARSLE, TZ
+from src.config import (HJERNE_HOLD_VARSLE, HJERNE_HORISONT_HOLD, HJERNE_HORISONT_LANG, HJERNE_STOPP_ATR_HOLD,
+                        HJERNE_VARSLE, TZ)
 from src.hjerne import kandidater as kand
 from src.hjerne import hendelser as hh
 from src.hjerne import simuler
@@ -94,6 +95,60 @@ def lagre(con, res: simuler.Resultat, p: simuler.Param, ekstra: dict | None = No
     return status
 
 
+def sammendrag(res: simuler.Resultat, p: simuler.Param) -> dict:
+    """Papirporteføljen for en strategi, til hjerne_status (vises i appen)."""
+    lukket = [t for t in res.trades if t.status != "åpen" and t.netto is not None]
+    rad = lambda t: {k: getattr(t, k) for k in ("navn", "yahoo", "inn_dato", "inn", "stopp", "plan_ut_dato",  # noqa: E731
+                                                "ut_dato", "ut", "status", "netto", "marked", "pnl_kr", "belop")}
+    mer = [t.netto - (t.marked or 0) for t in lukket]
+    return {
+        "dager": p.horisont, "stopp_atr": p.stopp_atr, "maks_apne": p.maks_apne,
+        "kalibrering": simuler.kalibrering(res.prediksjoner),
+        "trades": {
+            "lukket": len(lukket), "apne": sum(t.status == "åpen" for t in res.trades),
+            "treff": round(sum(t.netto > 0 for t in lukket) / len(lukket), 3) if lukket else None,
+            "snitt_netto": round(statistics.mean(t.netto for t in lukket), 4) if lukket else None,
+            "snitt_mer": round(statistics.mean(mer), 4) if mer else None,
+            "pnl_kr": round(sum(t.pnl_kr or 0 for t in lukket), 2),
+            "stoppet": sum(t.status == "stoppet" for t in lukket),
+        },
+        "apne": [rad(t) for t in res.trades if t.status == "åpen"],
+        "siste": [rad(t) for t in sorted(lukket, key=lambda t: t.ut_dato or "", reverse=True)[:15]],
+        "egenkapital": res.egenkapital[::5] + res.egenkapital[-1:],
+        "forslag": [{k: f[k] for k in ("navn", "yahoo", "publisert", "inn_dato", "ut_dato", "limit", "stopp", "pred",
+                                       "sikkerhet", "beskrivelse")} for f in res.forslag if f["anbefalt"]],
+    }
+
+
+def varsle_hold(con, res: simuler.Resultat, p: simuler.Param) -> int:
+    """Nye forslag fra den langsiktige strategien. Første gang merkes alt som
+    finnes som sendt, så den ikke sender gamle forslag."""
+    con.execute("CREATE TABLE IF NOT EXISTS hjerne_hold_varslet (nokkel TEXT PRIMARY KEY, tid TEXT)")
+    na = datetime.now(TZ).isoformat(timespec="seconds")
+    forslag = [f for f in res.forslag if f["anbefalt"]]
+    if not con.execute("SELECT 1 FROM hjerne_hold_varslet LIMIT 1").fetchone():
+        con.executemany("INSERT OR IGNORE INTO hjerne_hold_varslet VALUES (?,?)", [(f["nokkel"], na) for f in forslag])
+        con.execute("INSERT OR IGNORE INTO hjerne_hold_varslet VALUES ('__start__', ?)", (na,))
+        con.commit()
+        return 0
+    n = 0
+    for f in sorted(forslag, key=lambda f: -f["pred"]):
+        if con.execute("SELECT 1 FROM hjerne_hold_varslet WHERE nokkel = ?", (f["nokkel"],)).fetchone():
+            continue
+        ticker = (f["yahoo"] or "").split(".")[0]
+        tekst = (f"🕰️ <b>Langsiktig forslag: kjøp {esc(f['navn'])}</b> ({esc(ticker)})\n"
+                 f"Hold i {p.horisont} børsdager, til sluttkurs {f['ut_dato']}.\n"
+                 f"Inngang: åpning {f['inn_dato']}, maks {_kr(f['limit'])}. Stopp: {_kr(f['stopp'])} "
+                 f"({p.stopp_atr:g} × dagsvingningen, vid nok til å tåle vanlige svingninger).\n"
+                 f"Forventet meravkastning etter kostnad {_pst(f['pred'])} (sikkerhet {f['sikkerhet'] * 100:.0f} %).\n"
+                 f"{esc(f['beskrivelse'])}\n<i>Papirhandel/læring — ikke kjøpsråd.</i>")
+        if send(tekst, push=True, tittel=f"Langsiktig: {f['navn']}"):
+            con.execute("INSERT OR IGNORE INTO hjerne_hold_varslet VALUES (?,?)", (f["nokkel"], na))
+            n += 1
+    con.commit()
+    return n
+
+
 def formater_forslag(f, forklaring: str | None = None) -> str:
     grunner = "; ".join(f"{esc(b[0])} {_pst(b[1])}" for b in json.loads(f["bidrag"])[:3])
     ticker = (f["yahoo"] or "").split(".")[0]
@@ -138,6 +193,9 @@ def kjor(varsle_nye: bool = HJERNE_VARSLE) -> dict:
         # Lang horisont: egen walk-forward (for å måle om den lærer) og egen modell.
         p_lang = simuler.Param(horisont=HJERNE_HORISONT_LANG)
         res_lang = simuler.kjor(hendelser, kurser, p_lang)
+        # Langsiktig strategi: kjøp og hold (egen papirportefølje og egne varsler).
+        p_hold = simuler.Param(horisont=HJERNE_HORISONT_HOLD, stopp_atr=HJERNE_STOPP_ATR_HOLD)
+        res_hold = simuler.kjor(hendelser, kurser, p_hold)
         regel = {
             (r["selskap_slug"], r["publisert"][:10]): r["score"]
             for r in con.execute("SELECT selskap_slug, publisert, MAX(score) AS score FROM innside_signaler "
@@ -155,6 +213,7 @@ def kjor(varsle_nye: bool = HJERNE_VARSLE) -> dict:
                       if res.modell and res_lang.modell else [])
         ekstra = {
             "kandidater": kandidater,
+            "hold": sammendrag(res_hold, p_hold),
             "kvalitet": {
                 "kort": {"dager": p.horisont, **simuler.kalibrering(res.prediksjoner)},
                 "lang": {"dager": p_lang.horisont, **simuler.kalibrering(res_lang.prediksjoner)},
@@ -162,6 +221,8 @@ def kjor(varsle_nye: bool = HJERNE_VARSLE) -> dict:
         }
         status = lagre(con, res, p, ekstra)
         varslet = varsle(con, kandidater) if varsle_nye else 0
+        if varsle_nye and HJERNE_HOLD_VARSLE:
+            varslet += varsle_hold(con, res_hold, p_hold)
         t = status["trades"]
         db.logg(
             con, "hjerne", "ok",

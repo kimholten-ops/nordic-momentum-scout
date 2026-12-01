@@ -981,6 +981,41 @@ function hjerneFane() {
     kpi(k.rangkorrelasjon == null ? "–" : k.rangkorrelasjon.toLocaleString("nb-NO"), "rangkorrelasjon (kort)")));
   s.append(el("p", {class: "under", text: "Papirhandlene hjernen gjør med det den har lært, ligger under fanen Simulering."}));
 
+  const L = st.hold;
+  if (L) {
+    const t = L.trades;
+    s.append(el("h2", {text: `Langsiktig: kjøp og hold ${L.dager} dager`}));
+    s.append(el("p", {class: "under", text: `Samme hjerne, men den lærer av utfallet etter ${L.dager} handelsdager og holder hver papirhandel så lenge, med stopp på ${String(L.stopp_atr).replace(".", ",")} × dagsvingningen (ATR). Egen papirportefølje på ${fmt(p.kapital)} kr og egne varsler («Langsiktig forslag»). Kostnaden fordeles over lengre tid, så strategien er mindre følsom for kurtasje og kursforskjell enn ${p.horisont}-dagersstrategien.`}));
+    s.append(el("div", {class: "kpier"},
+      kpi(fmt(t.lukket), `lukkede handler (${t.stoppet} stoppet), ${t.apne} åpne`),
+      kpi(t.treff == null ? "–" : Math.round(t.treff * 100) + " %", "treff etter kostnad"),
+      kpi(pst(t.snitt_mer), `snitt mot børsen per handel (5 d: ${pst(tr.snitt_mer)})`),
+      kpi(fmt(t.pnl_kr) + " kr", "resultat lukkede handler"),
+      kpi(L.kalibrering.rangkorrelasjon == null ? "–" : L.kalibrering.rangkorrelasjon.toLocaleString("nb-NO"), "rangkorrelasjon")));
+    if ((L.forslag || []).length) s.append(el("h3", {text: "Aktuelle langsiktige forslag"}), tabell([
+      {navn: "Selskap", vis: r => el("div", {}, el("div", {class: "navn", text: r.navn}), el("div", {class: "tick", text: r.beskrivelse}))},
+      {navn: "Kjøp", vis: r => `åpning ${r.inn_dato}, maks ${kr(r.limit)}`},
+      {navn: "Stopp", t: 1, vis: r => kr(r.stopp)},
+      {navn: "Selg", vis: r => r.ut_dato},
+      {navn: "Forventet", t: 1, vis: r => pst(r.pred), kl: r => klasse(r.pred)},
+    ], L.forslag));
+    s.append(el("h3", {text: "Åpne langsiktige papirhandler"}), tabell([
+      {navn: "Selskap", vis: r => r.navn},
+      {navn: "Kjøpt", vis: r => `${r.inn_dato} à ${kr(r.inn)}`},
+      {navn: "Stopp", t: 1, vis: r => kr(r.stopp)},
+      {navn: "Selges", vis: r => r.plan_ut_dato || "–"},
+      {navn: "Beløp", t: 1, vis: r => fmt(r.belop) + " kr"},
+    ], L.apne || [], "Ingen åpne langsiktige handler."));
+    s.append(el("h3", {text: "Siste lukkede"}), tabell([
+      {navn: "Selskap", vis: r => r.navn},
+      {navn: "Inn → ut", vis: r => `${r.inn_dato} → ${r.ut_dato}`},
+      {navn: "Utfall", vis: r => r.status === "stoppet" ? "stoppet" : "holdt ut"},
+      {navn: "Netto", t: 1, vis: r => pst(r.netto), kl: r => klasse(r.netto)},
+      {navn: "Mot børsen", t: 1, vis: r => pst(r.netto - (r.marked || 0)), kl: r => klasse(r.netto - (r.marked || 0))},
+      {navn: "Kroner", t: 1, vis: r => fmt(r.pnl_kr), kl: r => klasse(r.pnl_kr)},
+    ], L.siste || [], "Ingen lukkede ennå."));
+  }
+
   s.append(el("h2", {text: "Lærer den noe? Forventet mot faktisk utfall"}));
   s.append(el("p", {class: "under", text: k.rangkorrelasjon == null
     ? `For lite data ennå (${k.n} vurderinger med kjent utfall).`

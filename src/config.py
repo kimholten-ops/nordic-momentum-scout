@@ -130,6 +130,13 @@ SLIPPAGE_ETTER_OMSETNING = [(50_000_000, 0.001), (5_000_000, 0.004), (0, 0.01)]
 # --- Hjerne (src/hjerne/) -------------------------------------------------------
 HJERNE_HORISONT = int(env("HJERNE_HORISONT", "5"))          # handelsdager i en trade (kort sikt)
 HJERNE_HORISONT_LANG = int(env("HJERNE_HORISONT_LANG", "20"))  # lang sikt på kandidatsiden
+# Langsiktig strategi: kjøp og hold i 50 handelsdager med vid stopp (4 x ATR).
+# Test 01.12.2026 (2023–2026): 5 d -0,83 % mot børsen per handel (t -2,1),
+# 50 d +0,73 % (t +0,7), 100 d -2,0 % og svak rangering. 50 d kjøres som egen
+# papirportefølje med egne varsler ved siden av 5-dagersstrategien.
+HJERNE_HORISONT_HOLD = int(env("HJERNE_HORISONT_HOLD", "50"))
+HJERNE_STOPP_ATR_HOLD = float(env("HJERNE_STOPP_ATR_HOLD", "4.0"))
+HJERNE_HOLD_VARSLE = env("HJERNE_HOLD_VARSLE", "1") == "1"
 HJERNE_HALVERINGSTID = float(env("HJERNE_HALVERINGSTID", "180"))  # dager: nyere utfall veier mer
 # Krymping mot 0 (antall "late" observasjoner per verdi). Analysen nov. 2026:
 # 50 halverte antall handler og snudde netto per handel fra ~0 til positiv;
