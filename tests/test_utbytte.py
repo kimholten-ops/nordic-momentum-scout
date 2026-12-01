@@ -1,0 +1,41 @@
+from src import utbytte as u
+
+
+def _data(utb, kurs=100.0, oms=1e7):
+    mnd = [u._maaned("2015-01", k) for k in range(0, 140)]
+    return u.Data(kurs={"A.OL": {m: kurs for m in mnd}, "B.OL": {m: kurs for m in mnd}},
+                  oms={"A.OL": {m: oms for m in mnd}, "B.OL": {m: oms for m in mnd}},
+                  utb={"A.OL": utb, "B.OL": [(f"{y}-05-01", 5.0) for y in range(2014, 2026)]},
+                  fx={}, sektor={"A.OL": "Energy", "B.OL": "Energy"}, navn={"A.OL": "A", "B.OL": "B"})
+
+
+def test_maaned_og_tolvmnd():
+    assert u._maaned("2026-01", -1) == "2025-12" and u._maaned("2025-12", 1) == "2026-01"
+    d = _data([(f"{y}-05-01", 4.0) for y in range(2014, 2026)])
+    assert u.tolvmnd(d, "A.OL", "2025-06-01") == [4.0] * 5
+
+
+def test_stabil_utbytter_godtas_og_engangsutbytte_avvises():
+    d = _data([(f"{y}-05-01", 4.0) for y in range(2014, 2026)])
+    v = u.vurder(d, "A.OL", "2025-06")
+    assert v["utelatt"] == [] and abs(v["yield"] - 0.04) < 1e-9 and abs(v["rel"] - 1) < 1e-9
+    spesial = [(f"{y}-05-01", 1.0) for y in range(2014, 2025)] + [("2025-05-01", 1.0), ("2025-05-02", 9.0)]
+    assert "utbyttet svinger for mye (ekstraordinære utbytter)" in u.vurder(_data(spesial), "A.OL", "2025-06")["utelatt"]
+    kutt = [(f"{y}-05-01", 4.0) for y in range(2014, 2025)] + [("2025-05-01", 1.0)]
+    assert "utbyttet er kuttet" in u.vurder(_data(kutt), "A.OL", "2025-06")["utelatt"]
+    assert "for lav omsetning" in u.vurder(_data([(f"{y}-05-01", 4.0) for y in range(2014, 2026)], oms=1e6),
+                                         "A.OL", "2025-06")["utelatt"]
+
+
+def test_velg_respekterer_sektorgrense():
+    d = _data([(f"{y}-05-01", 4.0) for y in range(2014, 2026)])
+    kand = [{"yahoo": "A.OL", "sektor": "Energy", "poeng": 0.05, "utelatt": []},
+            {"yahoo": "B.OL", "sektor": "Energy", "poeng": 0.04, "utelatt": []}]
+    p = u.Portefolje(antall={"B.OL": 10})
+    assert u.velg(kand, p, d, "2025-05") is None  # Energy er allerede 100 %
+    assert u.velg(kand, u.Portefolje(), d, "2025-05")["yahoo"] == "A.OL"
+
+
+def test_irr_flat():
+    kurve = [{"v": 3000 * 12}] * 12
+    assert abs(u.irr(kurve, "v")) < 0.01

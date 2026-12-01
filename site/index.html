@@ -194,6 +194,14 @@
   .faktor { font-size:12px; white-space:nowrap; }
   .faktor b { font-weight:600; }
   tr.mine td:first-child { box-shadow: inset 3px 0 0 var(--aksent); }
+  /* Utbytte */
+  .ut-graf { width:100%; height:auto; display:block; }
+  .ut-graf .linje { fill:none; stroke-width:2; }
+  .ut-forklar { display:flex; gap:14px; flex-wrap:wrap; font-size:12px; color:var(--dempet); margin:4px 0 12px; }
+  .ut-forklar i { display:inline-block; width:12px; height:3px; vertical-align:middle; margin-right:5px; }
+  .ut-forslag { background:var(--kort); border:1px solid var(--linje); border-radius:12px; padding:14px 16px; margin:10px 0 14px; }
+  .ut-forslag h3 { margin:0 0 4px; font-size:18px; }
+  .utelatt { color:var(--dempet); }
   .varselboks { background:var(--kort); border:1px solid var(--linje); border-radius:10px; padding:12px 14px; margin-top:10px; }
 </style>
 </head>
@@ -213,6 +221,7 @@
   <section id="utvalg" hidden></section>
   <section id="kandidater" hidden></section>
   <section id="aksjescore" hidden></section>
+  <section id="utbytte" hidden></section>
   <section id="simulering" hidden></section>
   <section id="oversikt" hidden></section>
   <section id="hjerne" hidden></section>
@@ -224,7 +233,7 @@
 
 <script>
 "use strict";
-const FANER = [["utvalg","Utvalg"],["kandidater","Kandidater"],["aksjescore","Aksjescore"],["simulering","Simulering"],["oversikt","Oversikt"],["hjerne","Hjerne"],["handler","Innsidehandler"],["backtest","Backtest"],["nyheter","Nyheter"],["drift","Drift"]];
+const FANER = [["utvalg","Utvalg"],["kandidater","Kandidater"],["aksjescore","Aksjescore"],["utbytte","Utbytte"],["simulering","Simulering"],["oversikt","Oversikt"],["hjerne","Hjerne"],["handler","Innsidehandler"],["backtest","Backtest"],["nyheter","Nyheter"],["drift","Drift"]];
 const ROLLER = {ceo:"CEO",cfo:"CFO",styreleder:"Styreleder",styremedlem:"Styremedlem",ledelse:"Ledelse",naerstaaende:"Nærstående",ukjent:"Ukjent"};
 const RETNING = {kjop:"Kjøp",salg:"Salg",tildeling:"Tildeling",annet:"Annet"};
 let D = null;
@@ -729,6 +738,79 @@ function aksjescoreFane() {
   tegn();
 }
 
+function utbytteFane() {
+  const s = document.getElementById("utbytte"), U = D.utbytte;
+  s.replaceChildren();
+  if (!U) { s.append(el("div", {class: "tom", text: "Utbyttesparingen har ikke kjørt ennå (kjøres hver kveld)."})); return; }
+  const tall = (v, d = 0) => v == null ? "–" : Number(v).toLocaleString("nb-NO", {maximumFractionDigits: d, minimumFractionDigits: d});
+  const prosent = (v, d = 1) => v == null ? "–" : tall(v * 100, d) + " %";
+  const billig = (rel) => rel == null ? "–" : rel >= 1.01 ? `avkastning ${tall((rel - 1) * 100)} % over vanlig` : rel <= 0.99 ? `avkastning ${tall((1 - rel) * 100)} % under vanlig` : "som vanlig";
+  s.append(el("details", {class: "forklaring"}, el("summary", {text: "Slik fungerer utbyttesparingen"}), el("ul", {},
+    el("li", {text: `Hver måned kjøpes én aksje for ${tall(U.belop)} kr (kurtasjen er ${tall(U.kurtasje)} kr per handel, så ett kjøp i måneden holder den på rundt 1 %). Utbytte som kommer inn, legges til neste kjøp. Ingenting selges.`}),
+    el("li", {text: "Kandidater: aksjer du kan ha på aksjesparekonto, med god omsetning (minst 5 mill. kr om dagen), utbytte hvert av de fem siste årene, uten kutt og uten store engangsutbytter."}),
+    el("li", {text: "«Normal direkteavkastning» bruker medianen av de tre siste årenes utbytte, så et enkelt ekstraordinært utbytte ikke ser ut som en fast inntekt. Godtas mellom 3 og 12 %."}),
+    el("li", {text: "«Avkastning over vanlig» sammenligner dagens direkteavkastning med aksjens egen median de siste fem årene. Over vanlig betyr at aksjen er billig målt mot utbyttet, enten fordi kursen har falt eller fordi utbyttet har økt mer enn kursen. Månedens kjøp er den med best kombinasjon av høy avkastning og lav pris, så lenge ingen aksje blir over 1/12 og ingen sektor over 25 % av porteføljen."}),
+    el("li", {text: "Tilbaketesten bruker aksjer som er på børs i dag. Selskaper som har gått konkurs eller blitt kjøpt opp, mangler, så alle tall for utbytteporteføljen er for gode. Sammenlign derfor mest med «tilfeldig blant kandidatene», som har den samme feilen."}),
+    el("li", {text: "Utbytte fra Sverige, Finland og Danmark er regnet med 15 % kildeskatt. På aksjesparekonto må du ofte be om å få tilbake det som trekkes utover dette."}))));
+
+  const f = U.forslag;
+  if (f) s.append(el("div", {class: "ut-forslag"},
+    el("div", {class: "e", text: "Månedens kjøp"}),
+    el("h3", {text: `${f.navn} (${f.yahoo.split(".")[0]})`}),
+    el("div", {text: `Normal direkteavkastning ${prosent(f.yield)} · ${billig(f.rel)} · utbytte alle fem år · ${f.sektor}` + (f.tidel ? ` · aksjescore-tidel ${f.tidel} av 10` : "")}),
+    el("div", {class: "under", text: `Siste kurs ${kr(f.kurs)}. Utbytte per aksje siste tre år: ${(f.aar || []).slice(0, 3).map(x => tall(x, 2)).join(" · ")}`})));
+
+  const P = U.portefolje || {}, T = U.tilbaketest;
+  s.append(el("div", {class: "kpier"},
+    kpi(tall(P.verdi) + " kr", `modellporteføljen nå (innskutt ${tall(P.innskutt)} kr, ${(P.kjop || []).length} kjøp)`),
+    kpi(tall(P.utbytte) + " kr", "utbytte mottatt etter kildeskatt"),
+    ...(T ? [kpi(prosent(T.regel.aar), `per år i tilbaketesten ${T.fra.slice(0, 4)}–${T.til.slice(0, 4)}`),
+             kpi(prosent(T.tilfeldig.aar), "tilfeldig blant de samme kandidatene"),
+             kpi(prosent(T["OSEBX.OL"].aar), "indeksfond Oslo Børs, samme sparing"),
+             kpi(prosent(T.URTH.aar), "globalt indeksfond, samme sparing")] : [])));
+
+  if (T && T.kurve && T.kurve.length > 2) {
+    const B = 720, H = 240, ml = 52, mr = 10, mt = 10, mb = 22, k = T.kurve;
+    const maks = Math.max(...k.flatMap(x => [x.regel, x.osebx, x.verden, x.inn]));
+    const X = i => ml + i / (k.length - 1) * (B - ml - mr), Y = v => mt + (1 - v / maks) * (H - mt - mb);
+    const linje = (felt, farge) => svg("polyline", {class: "linje", stroke: farge, points: k.map((x, i) => `${X(i)},${Y(x[felt])}`).join(" ")});
+    const g = svg("svg", {viewBox: `0 0 ${B} ${H}`, class: "ut-graf", role: "img", "aria-label": "Verdi av månedlig sparing over tid"});
+    for (let v = 0; v <= maks; v += 250000) {
+      g.append(svg("line", {x1: ml, x2: B - mr, y1: Y(v), y2: Y(v), stroke: "var(--linje)"}),
+               svg("text", {x: ml - 6, y: Y(v) + 4, "text-anchor": "end", "font-size": 11, fill: "var(--dempet)", text: v ? (v / 1e6).toLocaleString("nb-NO") + " mill" : "0"}));
+    }
+    for (let i = 0; i < k.length; i += 8) g.append(svg("text", {x: X(i), y: H - 6, "text-anchor": "middle", "font-size": 11, fill: "var(--dempet)", text: k[i].m.slice(0, 4)}));
+    g.append(linje("inn", "var(--dempet)"), linje("osebx", "#7a8ca5"), linje("verden", "#b08a3c"), linje("regel", "var(--aksent)"));
+    s.append(el("h3", {text: `Tilbaketest: ${tall(U.belop)} kr i måneden fra ${T.fra.slice(0, 4)}`}), g,
+      el("div", {class: "ut-forklar"}, ...[["var(--aksent)", "Utbytteregelen"], ["#7a8ca5", "Indeksfond Oslo Børs"], ["#b08a3c", "Globalt indeksfond"], ["var(--dempet)", "Innskutt"]]
+        .map(([c, n]) => el("span", {}, el("i", {style: `background:${c}`}), n))));
+  }
+
+  let visAlle = false;
+  const ramme = el("div");
+  const bryter = el("button", {class: "knapp", text: "Vis også utelatte"});
+  bryter.addEventListener("click", () => { visAlle = !visAlle; bryter.textContent = visAlle ? "Bare kandidater" : "Vis også utelatte"; tegn(); });
+  s.append(el("div", {class: "verktoy"}, el("h3", {text: "Utbytteaksjer nå, best først"}), bryter), ramme);
+  function tegn() {
+    const rader = (U.kandidater || []).filter(r => visAlle || !(r.utelatt || []).length);
+    ramme.replaceChildren(tabell([
+      {navn: "Aksje", vis: r => el("div", {}, el("div", {class: "navn", text: r.navn}), el("div", {class: "tick", text: `${r.yahoo} · ${r.sektor}`}))},
+      {navn: "Normal direkteavk.", t: 1, vis: r => prosent(r.yield)},
+      {navn: "Prising", vis: r => billig(r.rel), kl: r => r.rel > 1.01 ? "pos" : r.rel < 0.99 ? "neg" : ""},
+      {navn: "Utbytte siste 3 år", t: 1, vis: r => (r.aar || []).slice(0, 3).map(x => tall(x, 2)).join(" · ")},
+      {navn: "Aksjescore", t: 1, vis: r => r.tidel ? `${r.tidel}/10` : "–"},
+      {navn: "Merknad", vis: r => (r.utelatt || []).join(", ") || "", kl: () => "utelatt"},
+    ], rader, "Ingen aksjer oppfyller kravene akkurat nå."));
+  }
+  tegn();
+
+  if ((P.beholdning || []).length) s.append(el("h3", {text: "Modellporteføljen"}), tabell([
+    {navn: "Aksje", vis: r => el("div", {}, el("div", {class: "navn", text: r.navn}), el("div", {class: "tick", text: r.yahoo}))},
+    {navn: "Antall", t: 1, vis: r => tall(r.antall)},
+    {navn: "Verdi", t: 1, vis: r => tall(r.verdi) + " kr"},
+  ], P.beholdning));
+}
+
 function simLes() { try { return JSON.parse(localStorage.getItem(SIM.nokkel) || "[]"); } catch { return SIM.minne || []; } }
 function simLagre(l) { SIM.minne = l; try { localStorage.setItem(SIM.nokkel, JSON.stringify(l)); } catch {} }
 
@@ -1072,7 +1154,7 @@ async function start() {
     return;
   }
   document.getElementById("generert").textContent = "Oppdatert " + D.generert.replace("T", " ").slice(0, 16);
-  utvalgFane(); kandidaterFane(); aksjescoreFane(); simuleringFane(); oversikt(); hjerneFane(); handlerFane(); backtestFane(); nyheterFane(); driftFane();
+  utvalgFane(); kandidaterFane(); aksjescoreFane(); utbytteFane(); simuleringFane(); oversikt(); hjerneFane(); handlerFane(); backtestFane(); nyheterFane(); driftFane();
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("sw.js").catch(() => {});
     const knapp = document.getElementById("varselknapp");
