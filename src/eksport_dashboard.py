@@ -24,6 +24,13 @@ def _rader(con, sql: str, args: tuple = ()) -> list[dict]:
     return [dict(r) for r in con.execute(sql, args).fetchall()]
 
 
+def _utbytte(con) -> dict | None:
+    if not con.execute("SELECT name FROM sqlite_master WHERE name = 'utbytte_status'").fetchone():
+        return None
+    r = con.execute("SELECT data FROM utbytte_status WHERE id = 1").fetchone()
+    return json.loads(r[0]) if r else None
+
+
 def bygg(con) -> dict:
     tall = {
         "nyheter": con.execute("SELECT COUNT(*) FROM nyheter").fetchone()[0],
@@ -157,6 +164,7 @@ def bygg(con) -> dict:
         "webpush_public": env("WEBPUSH_VAPID_PUBLIC", ""),
         "kurser": kurser,
         "panel": panel,
+        "utbytte": _utbytte(con),
         "ask": {"fokus": ASK_FOKUS, "mhf": ASK_MHF},
     }
 

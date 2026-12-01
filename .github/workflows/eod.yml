@@ -58,6 +58,14 @@ jobs:
           HJERNE_VARSLE: ${{ vars.HJERNE_VARSLE || '1' }}
         run: python -m src.hjerne_kjor
 
+      - name: Utbyttesparing (månedens kjøp, modellportefølje)
+        continue-on-error: true
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          UTBYTTE_BELOP: ${{ vars.UTBYTTE_BELOP || '3000' }}
+        run: python -m src.utbytte
+
       - name: Ukesrapport
         if: github.event.schedule == '0 8 * * 6' || github.event_name == 'workflow_dispatch'
         env:
