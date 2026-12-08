@@ -119,7 +119,8 @@ def _nede(e: Exception) -> bool:
 
 def tolk_innside_rad(r: dict) -> dict:
     """Én innsidemelding -> rad til tolkninger.jsonl. Kaster OllamaNede."""
-    rad = {"url": r["url"], "modell": OLLAMA_MODELL, "tid": datetime.now().isoformat(timespec="seconds")}
+    rad = {"url": r["url"], "modell": OLLAMA_MODELL, "tid": datetime.now().isoformat(timespec="seconds"),
+           "versjon": INNSIDE_TOLK_VERSJON}
     try:
         tekst = mfn.hent_brodtekst(r["url"])
         rad["handler"] = [asdict(h) for h in llm.trekk_ut(r["tittel"], tekst or "", r["publisert"])]
@@ -209,6 +210,25 @@ def tolk_rapporter(maks: int | None, push_hver: int) -> int:
     if push_hver and nye:
         push(len(gjort) + nye)
     return 0
+
+
+# Økes når tolkningen av innsidemeldinger endres: feil fra eldre versjon prøves én gang til.
+INNSIDE_TOLK_VERSJON = "t2"
+
+
+def ferdige_innside(fil: Path = UT) -> set[str]:
+    """Meldinger som ikke skal tolkes igjen: vellykket, eller feilet med dagens versjon."""
+    if not fil.exists():
+        return set()
+    ut = set()
+    for linje in fil.read_text(encoding="utf-8").splitlines():
+        try:
+            rad = json.loads(linje)
+        except ValueError:
+            continue
+        if "url" in rad and ("feil" not in rad or rad.get("versjon") == INNSIDE_TOLK_VERSJON):
+            ut.add(rad["url"])
+    return ut
 
 
 def ferdige(fil: Path = UT, nokkel: str = "url", versjon: str | None = None) -> set[str]:
@@ -306,7 +326,7 @@ def main() -> int:
         return tolk_rapporter(a.maks, a.push_hver)
     with db.session() as con:
         kø = ko(con)
-    gjort = ferdige()
+    gjort = ferdige_innside()
     kø = [r for r in kø if r["url"] not in gjort]
     # Har kurs først (de kan brukes med en gang), og innen hver gruppe nyeste først.
     kø = sorted([r for r in kø if r["har_kurs"]], key=lambda r: r["publisert"], reverse=True) + \

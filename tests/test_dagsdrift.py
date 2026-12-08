@@ -81,3 +81,29 @@ def test_vakttid():
     assert vakt.i_vakttid(datetime(2026, 11, 24, 8, 0, tzinfo=TZ))
     assert not vakt.i_vakttid(datetime(2026, 11, 24, 18, 0, tzinfo=TZ))
     assert not vakt.i_vakttid(datetime(2026, 11, 28, 10, 0, tzinfo=TZ))  # lørdag
+
+
+def test_innside_valider_tolererer_synonymer():
+    from src.innside.llm import _valider
+
+    h = _valider({"handler": [{"retning": "purchase", "instrument": "shares"},
+                              {"retning": "overførsel", "instrument": "warrant"}]})
+    assert [(x.retning, x.instrument) for x in h] == [("kjop", "aksje"), ("annet", "opsjon_derivat")]
+    # Manglende retning: entydig ord i meldingsteksten avgjør, ellers feil som før.
+    assert _valider({"handler": [{"retning": None, "instrument": "aksje"}]}, "has bought 1000 shares")[0].retning == "kjop"
+    import pytest
+
+    with pytest.raises(ValueError):
+        _valider({"handler": [{"retning": None, "instrument": "aksje"}]}, "transaction notification")
+
+
+def test_ferdige_innside_prover_gamle_feil_igjen(tmp_path):
+    import json
+
+    from scripts import ollama_tolk as ot
+
+    fil = tmp_path / "t.jsonl"
+    rader = [{"url": "ok", "handler": []}, {"url": "gammel", "feil": "x"},
+             {"url": "ny", "feil": "x", "versjon": ot.INNSIDE_TOLK_VERSJON}]
+    fil.write_text("\n".join(json.dumps(r) for r in rader), encoding="utf-8")
+    assert ot.ferdige_innside(fil) == {"ok", "ny"}

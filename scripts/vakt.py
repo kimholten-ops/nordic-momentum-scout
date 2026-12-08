@@ -133,7 +133,8 @@ def runde(ko: dict) -> int:
 
     nye = 0
     for navn, fil, nokkel, tolk, tekst in KOER:
-        gjort = ot.ferdige(fil, nokkel, versjon=rapport.VERSJON if navn == "rapporter" else None)
+        gjort = (ot.ferdige_innside(fil) if navn == "innside"
+                 else ot.ferdige(fil, nokkel, versjon=rapport.VERSJON if navn == "rapporter" else None))
         for r in ko.get(navn) or []:
             if r[nokkel] in gjort:
                 continue

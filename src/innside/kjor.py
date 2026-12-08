@@ -114,6 +114,17 @@ def kjor(con: sqlite3.Connection, maks_llm_kall: int = INNSIDE_MAKS_LLM_KALL, he
     res = {"vurdert": 0, "regel": 0, "llm": 0, "ingen_handler": 0, "trenger_llm": 0, "feilet": 0,
            "brodtekst_feilet": 0, "stoy": 0, "api_stengt": None}
 
+    # Meldinger som ble satt til «trenger_llm» før støyfilteret kom, får samme behandling nå.
+    for nid, tittel in con.execute(
+        "SELECT b.nyhet_id, n.tittel FROM innside_behandlet b JOIN nyheter n ON n.id = b.nyhet_id "
+        "WHERE b.versjon = ? AND b.status IN ('trenger_llm', 'feilet')", (EKSTRAKSJON_VERSJON,)
+    ).fetchall():
+        if STOY.search(tittel or ""):
+            con.execute("DELETE FROM innsidehandler WHERE nyhet_id = ?", (nid,))
+            _marker(con, nid, "ingen_handler", "støytittel (ikke tolket)", na)
+            res["stoy"] += 1
+    con.commit()
+
     ki = llm.tilgjengelig() and maks_llm_kall > 0
     for n in _ubehandlede(con, med_venter=ki, venter_fra=grense):  # kronologisk: korreksjoner etter originalen
         res["vurdert"] += 1
