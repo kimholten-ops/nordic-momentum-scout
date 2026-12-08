@@ -22,6 +22,7 @@ FIL = ROOT / "data" / "arbeidsko.json"
 NAVN = "arbeidsko.json"
 DAGER_MELDINGER = 3
 DAGER_RAPPORTER = 7
+MAKS_INNSIDE = 400  # nye først, så eldre etterslep (vakten tar dem i rekkefølge)
 MAKS_TEKST = 20_000
 
 
@@ -32,7 +33,9 @@ def lag(con, na: datetime | None = None) -> dict:
     fra_m = (na - timedelta(days=DAGER_MELDINGER)).isoformat(timespec="seconds")
     fra_r = (na - timedelta(days=DAGER_RAPPORTER)).isoformat(timespec="seconds")
     felt = ("url", "tittel", "publisert", "selskap_slug")
-    innside = [{k: r[k] for k in felt} for r in ot.ko(con) if (r["publisert"] or "") >= fra_m]
+    # Alle innsidemeldinger som venter, ikke bare de siste dagene: ellers blir
+    # etterslepet (f.eks. etter en feil eller ny tolkeversjon) aldri tatt.
+    innside = [{k: r[k] for k in felt} for r in ot.ko(con)]
     nyheter = [{**{k: r[k] for k in felt}, "brodtekst": (r["brodtekst"] or "")[:MAKS_TEKST] or None}
                for r in ot.ko_nyheter(con) if (r["publisert"] or "") >= fra_m]
     rapporter = [{k: r[k] for k in ("group_id", "url", "slug", "publisert", "tittel")}
@@ -42,7 +45,7 @@ def lag(con, na: datetime | None = None) -> dict:
     navn = dict(con.execute("SELECT slug, navn FROM selskaper"))
     medie = [{**r, "navn": navn.get(r["slug"]), "nokkel": f"{r['url']}|{r['slug']}"} for r in medier.tone_ko(con)]
     nyest = lambda liste: sorted(liste, key=lambda r: r["publisert"] or "", reverse=True)  # noqa: E731
-    return {"laget": na.isoformat(timespec="seconds"), "innside": nyest(innside),
+    return {"laget": na.isoformat(timespec="seconds"), "innside": nyest(innside)[:MAKS_INNSIDE],
             "nyheter": nyest(nyheter), "rapporter": nyest(rapporter), "medier": medie[:300]}
 
 

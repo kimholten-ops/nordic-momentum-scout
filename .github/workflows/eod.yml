@@ -31,6 +31,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python -m scripts.db_lagring hent
 
+      - name: Map nye selskaper med innsidekjøp til tickere (kun sikre treff)
+        continue-on-error: true
+        run: python -m scripts.map_innside --skriv
+
       - name: Hent kurser
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
@@ -77,3 +81,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python -m scripts.db_lagring last-opp
+
+      - name: Commit univers (nye tickere)
+        run: |
+          git config user.name "momentum-bot"
+          git config user.email "actions@github.com"
+          git add universe/tickers.csv
+          git diff --staged --quiet && echo "ingen endring" && exit 0
+          git commit -m "data: nye tickere fra innsidekjøp $(date -u +'%Y-%m-%d %H:%M')"
+          for i in 1 2 3; do
+            git pull --rebase --autostash origin ${{ github.ref_name }} && git push && exit 0
+            sleep 5
+          done
+          exit 1

@@ -8,6 +8,7 @@ manglende tall er null, ikke et gjett.
 from __future__ import annotations
 
 import json
+import re
 
 import requests
 
@@ -61,16 +62,48 @@ def _tall(v) -> float | None:
     return float(v)
 
 
-def _valider(data: dict) -> list[Handel]:
+# Synonymer små modeller (Ollama) svarer med i stedet for de faste verdiene.
+_RETNING_SYN = [
+    (re.compile(r"kj[øo]p|k[öo]p|k[øo]b|buy|bought|purchas|acqui|osto", re.I), "kjop"),
+    (re.compile(r"salg|s[aä]lj|f[öo]rs[äa]lj|sale|sell|sold|dispos|divest|myyn", re.I), "salg"),
+    (re.compile(r"tildel|grant|award|allot|exercis|utøv|subscri|tegn", re.I), "tildeling"),
+]
+_INSTRUMENT_SYN = [
+    (re.compile(r"aksje|aktie|share|stock|osake|equity", re.I), "aksje"),
+    (re.compile(r"warrant|opsjon|option|derivat|rsu|psu|tegningsrett|right", re.I), "opsjon_derivat"),
+    (re.compile(r"obligasjon|bond|note|lån", re.I), "obligasjon"),
+]
+_KJOP_TEKST = re.compile(r"\b(?:purchase[ds]?|bought|acquisition|kjøpt?|köpt?|købt?|ostanut|osto)\b", re.I)
+_SALG_TEKST = re.compile(r"\b(?:sold|sale|disposal|solgt|salg|sålt|försäljning|solgte|myynti|myi)\b", re.I)
+
+
+def _normaliser(verdi, gyldige: list[str], synonymer, tekst: str = "") -> str | None:
+    """Fast verdi, synonym eller (for retning uten svar) entydig ord i meldingsteksten."""
+    if verdi in gyldige:
+        return verdi
+    if isinstance(verdi, str) and verdi.strip():
+        for mønster, ut in synonymer:
+            if mønster.search(verdi):
+                return ut
+        return "annet"
+    if synonymer is _RETNING_SYN and tekst:
+        kjop, salg = bool(_KJOP_TEKST.search(tekst)), bool(_SALG_TEKST.search(tekst))
+        if kjop != salg:
+            return "kjop" if kjop else "salg"
+    return None
+
+
+def _valider(data: dict, tekst: str = "") -> list[Handel]:
     handler = data.get("handler")
     if not isinstance(handler, list):
         raise ValueError("mangler 'handler'-liste")
     ut: list[Handel] = []
     for h in handler:
-        if h.get("retning") not in RETNINGER:
-            raise ValueError(f"ugyldig retning: {h.get('retning')!r}")
-        if h.get("instrument") not in INSTRUMENTER:
-            raise ValueError(f"ugyldig instrument: {h.get('instrument')!r}")
+        h = dict(h)
+        h["retning"] = _normaliser(h.get("retning"), RETNINGER, _RETNING_SYN, tekst)
+        h["instrument"] = _normaliser(h.get("instrument"), INSTRUMENTER, _INSTRUMENT_SYN) or "annet"
+        if h["retning"] is None:
+            raise ValueError("ugyldig retning: None")
         rolle_tekst = h.get("rolle_tekst") or None
         rolle, naer_regel = rolle_fra_tekst(rolle_tekst)
         naer = bool(h.get("naerstaaende")) or naer_regel
@@ -144,7 +177,7 @@ def trekk_ut(tittel: str, brodtekst: str, publisert: str, modell: str = KLASSIFI
     siste: Exception | None = None
     for _ in range(MAKS_FORSOK):
         try:
-            return _valider(_parse_json(_kall_api(prompt, modell)))
+            return _valider(_parse_json(_kall_api(prompt, modell)), f"{tittel}\n{brodtekst}")
         except (ValueError, KeyError, TypeError, AttributeError, requests.RequestException) as e:
             siste = e
     raise KlassifiseringsFeil(f"ugyldig svar etter {MAKS_FORSOK} forsøk: {siste}")

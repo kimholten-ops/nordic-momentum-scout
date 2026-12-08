@@ -102,7 +102,7 @@ def test_llm_ugyldig_retning_gir_feil_etter_to_forsok(monkeypatch):
     kall = []
     def post(*a, **k):
         kall.append(1)
-        return _Svar(json.dumps({"handler": [{"retning": "buy", "instrument": "aksje"}]}))
+        return _Svar(json.dumps({"handler": [{"retning": None, "instrument": "aksje"}]}))
     monkeypatch.setattr(llm.requests, "post", post)
     with pytest.raises(llm.KlassifiseringsFeil):
         llm.trekk_ut("t", "b", "2026-11-10T00:00:00")
