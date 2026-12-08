@@ -158,6 +158,9 @@ HJERNE_LIKVIDITET_TAK = float(env("HJERNE_LIKVIDITET_TAK", "0.05"))
 HJERNE_MIN_POSISJON = float(env("HJERNE_MIN_POSISJON", "3000"))
 HJERNE_STOPP_ATR = float(env("HJERNE_STOPP_ATR", "2.0"))    # stopp = inngang - k x ATR20
 HJERNE_VARSLE = env("HJERNE_VARSLE", "1") == "1"
+# 5-dagersstrategien taper mot børsen i papirhandelen (des. 2026: −0,8 %/handel, t −2,1).
+# Forslagene vises i appen som info, men sendes ikke som push (heller ikke stopp-/salgsvarsler).
+HJERNE_KORT_PUSH = env("HJERNE_KORT_PUSH", "0") == "1"
 
 # Harde filtre: hendelser med disse egenskapene papirhandles og anbefales
 # aldri, uansett hva modellen tror. Begge var klart negative både i 2023–24

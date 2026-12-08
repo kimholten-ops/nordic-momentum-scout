@@ -17,7 +17,7 @@ from datetime import datetime
 
 from src import db, marked
 from src.config import (HJERNE_HOLD_VARSLE, HJERNE_HORISONT_HOLD, HJERNE_HORISONT_LANG, HJERNE_STOPP_ATR_HOLD,
-                        HJERNE_VARSLE, TZ)
+                        HJERNE_KORT_PUSH, HJERNE_VARSLE, TZ)
 from src.hjerne import kandidater as kand
 from src.hjerne import hendelser as hh
 from src.hjerne import simuler
@@ -174,6 +174,11 @@ def varsle(con, kandidater: list[dict] | None = None) -> int:
     for samme selskap når den finnes."""
     forklar = {c["slug"]: c.get("forklaring") for c in (kandidater or [])}
     n = 0
+    if not HJERNE_KORT_PUSH:
+        # Vises bare i appen; 2 = «ikke sendt», så de ikke kommer i en klump om push slås på igjen.
+        con.execute("UPDATE hjerne_forslag SET varslet = 2 WHERE anbefalt = 1 AND varslet = 0")
+        con.commit()
+        return 0
     for f in con.execute(
         "SELECT * FROM hjerne_forslag WHERE anbefalt = 1 AND varslet = 0 ORDER BY pred DESC"
     ).fetchall():

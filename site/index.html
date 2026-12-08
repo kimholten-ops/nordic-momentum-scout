@@ -269,7 +269,7 @@ function forslagKort(f) {
   const ticker = (f.yahoo || "").split(".")[0];
   const grunner = (f.bidrag || []).slice(0, 3).map(b => `${b[0]} ${pst(b[1])}`).join(" · ");
   return el("div", {class: "forslag" + (f.anbefalt ? "" : " svak")},
-    el("h3", {text: `${f.anbefalt ? "Kjøpsforslag" : "Vurdert, ikke anbefalt"}: ${f.navn} (${ticker})`}),
+    el("h3", {text: `${f.anbefalt ? "Kortsiktig signal (5 dager)" : "Vurdert, ikke anbefalt"}: ${f.navn} (${ticker})`}),
     el("div", {class: "rad"},
       el("span", {}, "Inngang ", el("b", {text: `åpning ${f.inn_dato}`}), `, maks ${kr(f.limit_pris)}`),
       el("span", {}, "Stopp ", el("b", {text: kr(f.stopp)})),
@@ -298,7 +298,8 @@ function oversikt() {
     kpi(fmt(t.innsidekjop), "innsidekjøp (aksjer)")));
 
   const aktive = (H.forslag || []).filter(f => f.inn_dato >= new Date().toISOString().slice(0, 10));
-  s.append(el("h2", {text: "Forslag for neste handelsdag"}));
+  s.append(el("h2", {text: "Kortsiktige signaler for neste handelsdag"}));
+  s.append(el("div", {class: "notat", text: "5-dagersstrategien taper foreløpig mot børsen i papirhandelen. Signalene vises til informasjon og sendes ikke som varsel. Den langsiktige strategien (kjøp og hold 50 dager, under Hjerne) varsles fortsatt."}));
   if (!aktive.length) s.append(el("div", {class: "tabellramme"}, el("div", {class: "tom", text: "Ingen nye hendelser venter på inngang."})));
   for (const f of aktive.sort((a, b) => b.anbefalt - a.anbefalt || b.pred - a.pred)) s.append(forslagKort(f));
 

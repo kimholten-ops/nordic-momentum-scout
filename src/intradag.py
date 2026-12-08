@@ -21,7 +21,7 @@ import sys
 from datetime import datetime, timedelta
 
 from src import ask, db
-from src.config import TZ, env
+from src.config import HJERNE_KORT_PUSH, TZ, env
 from src.notify import esc, send
 
 INTRADAG_MINUTTER = int(env("INTRADAG_MINUTTER", "30"))
@@ -164,7 +164,8 @@ def kjor(tving: bool = False, na: datetime | None = None) -> dict:
              for s, k in kurser.items()],
         )
         con.commit()
-        varslet = varsle(con, last(con, na.date().isoformat()), na)
+        # Stopp-/salgsvarsler gjelder 5-dagersporteføljen: følger samme bryter som forslagene.
+        varslet = varsle(con, last(con, na.date().isoformat()), na) if HJERNE_KORT_PUSH else 0
         res = {"symboler": len(symboler), "med_kurs_i_dag": len(kurser), "varslet": varslet}
         db.logg(con, "intradag", "ok", json.dumps(res))
     return res
