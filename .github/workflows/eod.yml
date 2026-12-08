@@ -60,6 +60,7 @@ jobs:
           WEBPUSH_KONTAKT: ${{ vars.WEBPUSH_KONTAKT }}
           DASHBOARD_URL: ${{ vars.DASHBOARD_URL }}
           HJERNE_VARSLE: ${{ vars.HJERNE_VARSLE || '1' }}
+          HJERNE_KORT_PUSH: ${{ vars.HJERNE_KORT_PUSH || '0' }}
         run: python -m src.hjerne_kjor
 
       - name: Utbyttesparing (månedens kjøp, modellportefølje)

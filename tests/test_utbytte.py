@@ -57,3 +57,19 @@ def test_varsle_hold_sender_bare_nye(monkeypatch):
     assert hk.varsle_hold(con, simuler.Resultat(forslag=[f("a"), f("b")]), p) == 1
     assert "Langsiktig forslag: kjøp b" in sendt[0] and "Hold i 50 børsdager" in sendt[0]
     assert hk.varsle_hold(con, simuler.Resultat(forslag=[f("a"), f("b")]), p) == 0
+
+
+def test_kortsiktige_forslag_sendes_ikke_som_standard(monkeypatch):
+    import sqlite3
+
+    from src import hjerne_kjor as hk
+
+    sendt = []
+    monkeypatch.setattr(hk, "send", lambda t, **k: sendt.append(t) or True)
+    monkeypatch.setattr(hk, "HJERNE_KORT_PUSH", False)
+    con = sqlite3.connect(":memory:")
+    con.row_factory = sqlite3.Row
+    con.execute("CREATE TABLE hjerne_forslag (nokkel TEXT, anbefalt INT, varslet INT, pred REAL)")
+    con.execute("INSERT INTO hjerne_forslag VALUES ('a', 1, 0, 0.01), ('b', 0, 0, 0.0)")
+    assert hk.varsle(con) == 0 and not sendt
+    assert dict(con.execute("SELECT nokkel, varslet FROM hjerne_forslag").fetchall()) == {"a": 2, "b": 0}

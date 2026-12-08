@@ -216,7 +216,7 @@ med repo-variabler med samme navn som i `src/config.py`.
    slipper du å skrive om din egen secret, som GitHub ikke viser innholdet i).
 4. Kjør «Varslingstest».
 
-Web push brukes bare for kjøpsforslag; Telegram får også feil og ukesrapport.
+Web push brukes for langsiktige forslag (kjøp og hold 50 dager) og innsidesignaler; Telegram får også feil og ukesrapport. Kortsiktige 5-dagersforslag og stopp-/salgsvarslene deres sendes ikke (de taper mot børsen i papirhandelen) — slå på med repo-variabelen `HJERNE_KORT_PUSH=1`.
 
 ## Oppsett
 
