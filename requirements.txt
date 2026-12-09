@@ -5,3 +5,4 @@ lightgbm>=4.3  # faktormodellen (src/panel)
 pywebpush>=2.0
 tzdata>=2024.1  # Windows mangler tidssonedatabasen (zoneinfo)
 odfpy>=1.4
+pypdf>=4.0  # PDF-vedlegg i innsidemeldinger (vakten på PC-en)
