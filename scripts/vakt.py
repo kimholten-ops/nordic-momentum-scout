@@ -150,6 +150,15 @@ def runde(ko: dict) -> int:
     return nye
 
 
+def _sikre_pakker() -> None:
+    """Installerer nye avhengigheter (f.eks. pypdf) når koden er oppdatert."""
+    try:
+        import pypdf  # noqa: F401
+    except ImportError:
+        logg("Installerer nye pakker (pip install -r requirements.txt) ...")
+        subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-r", str(ROOT / "requirements.txt")], check=False)
+
+
 def main() -> int:
     en_gang = "--en-gang" in sys.argv
     las = socket.socket()
@@ -164,6 +173,7 @@ def main() -> int:
         time.sleep(5)
         return 0
     ot.UT.parent.mkdir(parents=True, exist_ok=True)
+    _sikre_pakker()
     logg(f"Vakt startet {_tid()} med {OLLAMA_MODELL}. Sjekker hvert {PAUSE_SEK // 60}. minutt til {VAKT_SLUTT}. "
          "La vinduet stå (det kan minimeres).")
     heng = LOGG.open("a", encoding="utf-8")

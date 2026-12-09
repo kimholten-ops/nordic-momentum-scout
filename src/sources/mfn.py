@@ -161,14 +161,76 @@ def parse_brodtekst(html_tekst: str) -> str:
     return tekst.strip()[:BRODTEKST_MAKS_TEGN]
 
 
-def hent_brodtekst(url: str) -> str:
+# PDF-vedlegg: mange innsidemeldinger (særlig danske og fra Oslo Børs) har
+# alle detaljene (kjøp/salg, antall, pris) bare i et vedlagt MAR-skjema.
+_VEDLEGG_RE = re.compile(
+    r'href="(https://(?:storage\.mfn\.se/[^"]+?\.pdf[^"]*|ml-eu\.globenewswire\.com/Resource/Download/[^"]+))"',
+    re.IGNORECASE,
+)
+VEDLEGG_MAKS = 3
+VEDLEGG_MAKS_TEGN = 6000
+
+
+def vedlegg_lenker(html_tekst: str) -> list[str]:
+    ut: list[str] = []
+    for m in _VEDLEGG_RE.finditer(html_tekst):
+        lenke = html.unescape(m.group(1))
+        if lenke not in ut:
+            ut.append(lenke)
+    return ut
+
+
+def pdf_tekst(data: bytes) -> str:
+    """Tekst fra en PDF, inkludert utfylte skjemafelt (MAR-malen er ofte et skjema)."""
+    import io
+
+    from pypdf import PdfReader
+
+    les = PdfReader(io.BytesIO(data))
+    deler = [(s.extract_text() or "") for s in les.pages[:6]]
+    felt = les.get_fields() or {}
+    verdier = [f"{navn}: {f.get('/V')}" for navn, f in felt.items()
+               if f.get("/V") not in (None, "", "/Off")]
+    if verdier:
+        deler.append("Skjemafelt:\n" + "\n".join(verdier))
+    tekst = re.sub(r"[ \t]+", " ", "\n".join(deler))
+    return re.sub(r"\n\s*\n+", "\n", tekst).strip()
+
+
+def hent_vedlegg(html_tekst: str) -> str:
+    """Tekst fra inntil VEDLEGG_MAKS PDF-vedlegg. Tom streng hvis ingen kan leses."""
+    try:
+        import pypdf  # noqa: F401
+    except ImportError:
+        return ""
+    deler = []
+    for lenke in vedlegg_lenker(html_tekst)[:VEDLEGG_MAKS]:
+        try:
+            r = requests.get(lenke, headers={"User-Agent": USER_AGENT}, timeout=HTTP_TIMEOUT)
+            r.raise_for_status()
+            if not r.content.startswith(b"%PDF"):
+                continue
+            tekst = pdf_tekst(r.content)
+        except Exception:  # noqa: BLE001 — ett ødelagt vedlegg skal ikke stoppe resten
+            continue
+        if tekst:
+            deler.append(tekst[:VEDLEGG_MAKS_TEGN])
+    return "\n\n".join(deler)
+
+
+def hent_brodtekst(url: str, vedlegg: bool = False) -> str:
     r = requests.get(
         url,
         headers={"User-Agent": USER_AGENT, "Accept-Language": "nb,no,en;q=0.8"},
         timeout=HTTP_TIMEOUT,
     )
     r.raise_for_status()
-    return parse_brodtekst(r.text)
+    tekst = parse_brodtekst(r.text)
+    if vedlegg:
+        ekstra = hent_vedlegg(r.text)
+        if ekstra:
+            tekst = f"{tekst}\n\nVedlegg (PDF):\n{ekstra}"
+    return tekst
 
 
 if __name__ == "__main__":

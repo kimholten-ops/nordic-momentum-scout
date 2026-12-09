@@ -122,7 +122,7 @@ def tolk_innside_rad(r: dict) -> dict:
     rad = {"url": r["url"], "modell": OLLAMA_MODELL, "tid": datetime.now().isoformat(timespec="seconds"),
            "versjon": INNSIDE_TOLK_VERSJON}
     try:
-        tekst = mfn.hent_brodtekst(r["url"])
+        tekst = mfn.hent_brodtekst(r["url"], vedlegg=True)
         rad["handler"] = [asdict(h) for h in llm.trekk_ut(r["tittel"], tekst or "", r["publisert"])]
     except KlassifiseringsFeil as e:
         rad["feil"] = str(e)[:300]
@@ -213,7 +213,7 @@ def tolk_rapporter(maks: int | None, push_hver: int) -> int:
 
 
 # Økes når tolkningen av innsidemeldinger endres: feil fra eldre versjon prøves én gang til.
-INNSIDE_TOLK_VERSJON = "t2"
+INNSIDE_TOLK_VERSJON = "t3"  # t3: leser også PDF-vedlegg
 
 
 def ferdige_innside(fil: Path = UT) -> set[str]:

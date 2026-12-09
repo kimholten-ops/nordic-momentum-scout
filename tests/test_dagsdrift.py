@@ -107,3 +107,14 @@ def test_ferdige_innside_prover_gamle_feil_igjen(tmp_path):
              {"url": "ny", "feil": "x", "versjon": ot.INNSIDE_TOLK_VERSJON}]
     fil.write_text("\n".join(json.dumps(r) for r in rader), encoding="utf-8")
     assert ot.ferdige_innside(fil) == {"ok", "ny"}
+
+
+def test_vedlegg_lenker_finner_pdf_fra_mfn_og_globenewswire():
+    from src.sources import mfn
+
+    side = ('<a href="https://storage.mfn.se/c/abc/pdmr-vik.pdf?news-id=1&amp;x=2">pdf</a>'
+            '<a href="https://ml-eu.globenewswire.com/Resource/Download/efa3">vedlegg</a>'
+            '<a href="https://storage.mfn.se/c/abc/pdmr-vik.pdf?news-id=1&amp;x=2">igjen</a>'
+            '<a href="https://mfn.se/all/a/x">ikke vedlegg</a>')
+    assert mfn.vedlegg_lenker(side) == ["https://storage.mfn.se/c/abc/pdmr-vik.pdf?news-id=1&x=2",
+                                        "https://ml-eu.globenewswire.com/Resource/Download/efa3"]
