@@ -18,9 +18,7 @@ from __future__ import annotations
 import json
 import math
 
-import requests
 
-from src.config import OLLAMA_MODELL, OLLAMA_NUM_CTX, OLLAMA_URL
 
 MAKS_TEGN = 9000
 # r1 hadde et eksempel med ekte tall i prompten; qwen2.5:7b kopierte dem
@@ -93,16 +91,10 @@ def valider(d: dict) -> dict:
 
 
 def tolk(tittel: str, tekst: str, modell: str | None = None) -> dict:
-    modell = modell or OLLAMA_MODELL
-    kropp = {"model": modell, "stream": False, "format": "json",
-             "options": {"temperature": 0, "num_ctx": OLLAMA_NUM_CTX},
-             "messages": [{"role": "system", "content": SYSTEM_PROMPT},
-                          {"role": "user", "content": bygg_prompt(tittel, tekst)}]}
-    if modell.startswith(("qwen3", "deepseek-r1", "gpt-oss")):
-        kropp["think"] = False  # «tenke høyt» gjør uthenting mye tregere uten å hjelpe
-    r = requests.post(f"{OLLAMA_URL.rstrip('/')}/api/chat", json=kropp, timeout=600)
-    r.raise_for_status()
-    return valider(json.loads(r.json().get("message", {}).get("content", "") or "{}"))
+    """Lokal modell (Ollama eller llama.cpp). modell=<ollama-navn> tvinger Ollama (modelltesten)."""
+    from src import lokal_llm
+
+    return valider(json.loads(lokal_llm.chat(SYSTEM_PROMPT, bygg_prompt(tittel, tekst), maks=600, modell=modell) or "{}"))
 
 
 def _foerste(*verdier):

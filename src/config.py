@@ -18,6 +18,24 @@ def env(navn: str, standard: str = "") -> str:
 
 
 ROOT = Path(__file__).resolve().parent.parent
+
+
+def _les_lokal_env(fil: Path) -> None:
+    """Innstillinger for denne PC-en (f.eks. LOKAL_LLM=llamacpp) i lokal.env.
+    Fila er ikke i git. Miljøvariabler som allerede er satt, vinner."""
+    if not fil.exists():
+        return
+    for linje in fil.read_text(encoding="utf-8-sig").splitlines():
+        linje = linje.strip()
+        if not linje or linje.startswith("#") or "=" not in linje:
+            continue
+        k, v = linje.split("=", 1)
+        if k.strip() and not (os.environ.get(k.strip()) or "").strip():
+            os.environ[k.strip()] = v.strip().strip('"')
+
+
+_les_lokal_env(ROOT / "lokal.env")
+
 DATA_DIR = ROOT / "data"
 DB_PATH = Path(env("MOMENTUM_DB", str(DATA_DIR / "momentum.db")))
 UNIVERSE_CSV = ROOT / "universe" / "tickers.csv"
@@ -103,6 +121,23 @@ OLLAMA_MODELL = env("OLLAMA_MODELL", "qwen2.5:7b")
 # Kontekstvindu for Ollama (tokens). Standard i Ollama er ofte 2–4k, som
 # kutter lange børsmeldinger og rapporter stille.
 OLLAMA_NUM_CTX = int(env("OLLAMA_NUM_CTX", "8192"))
+# Hvilken lokal motor «ollama»-tolkningen bruker på PC-en:
+#   "ollama"   — Ollama med OLLAMA_MODELL (standard)
+#   "llamacpp" — llama-server fra llama.cpp, f.eks. Qwen4-35B-A3B (se src/lokal_llm.py).
+#                Ollamas egen Qwen4 er 36 GB og passer ikke på et 16 GB-kort; llama.cpp
+#                leser en del av modellen fra SSD.
+LOKAL_LLM = env("LOKAL_LLM", "ollama").lower()
+LLAMACPP_URL = env("LLAMACPP_URL", "http://127.0.0.1:8089")
+LLAMACPP_MODELL = env("LLAMACPP_MODELL", "qwen4-35b-a3b")       # navnet som skrives i jsonl-radene
+LLAMACPP_HF = env("LLAMACPP_HF", "unsloth/Qwen4-35B-A3B-GGUF:UD-Q3_K_XL")
+LLAMACPP_CTX = int(env("LLAMACPP_CTX", "32768"))
+LLAMA_SERVER = env("LLAMA_SERVER", "")                          # sti til llama-server(.exe); ellers PATH
+# Minutter uten arbeid før vakten stopper llama-server og gir skjermkortet tilbake.
+LLAMACPP_HOLD_MIN = int(env("LLAMACPP_HOLD_MIN", "20"))
+# Nattfabrikken (ComfyUI) deler skjermkortet. Mens llama-server kjører, legges
+# en PAUSE-fil her (fabrikken godtar den i 3 timer og fortsetter når den fjernes).
+FABRIKK_PAUSE = env("FABRIKK_PAUSE", str(Path.home() / "Downloads" / "printogspill" / "fabrikk" / "PAUSE"))
+COMFY_URL = env("COMFY_URL", "http://127.0.0.1:8188")
 # Telegram-varsel for innsidesignaler er av som standard: i papirhandelsfasen
 # skal signalene logges og måles før de varsler.
 INNSIDE_VARSLE = env("INNSIDE_VARSLE", "0") == "1"
