@@ -18,9 +18,6 @@ from src.config import (
     ANTHROPIC_TIMEOUT,
     INNSIDE_LLM,
     KLASSIFISERING_MODELL,
-    OLLAMA_MODELL,
-    OLLAMA_NUM_CTX,
-    OLLAMA_URL,
 )
 from src.innside.parser import INSTRUMENTER, RETNINGER, Handel, rolle_fra_tekst
 from src.klassifisering.llm import APIStengt, KlassifiseringsFeil, _parse_json, sjekk_svar  # noqa: F401
@@ -133,19 +130,10 @@ def tilgjengelig() -> bool:
 
 
 def _kall_ollama(prompt: str) -> str:
-    r = requests.post(
-        f"{OLLAMA_URL.rstrip('/')}/api/chat",
-        json={
-            "model": OLLAMA_MODELL,
-            "stream": False,
-            "format": "json",
-            "options": {"temperature": 0, "num_ctx": OLLAMA_NUM_CTX},
-            "messages": [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": prompt}],
-        },
-        timeout=300,
-    )
-    r.raise_for_status()
-    return r.json().get("message", {}).get("content", "")
+    """Lokal modell på PC-en (Ollama eller llama.cpp, se src/lokal_llm.py)."""
+    from src import lokal_llm
+
+    return lokal_llm.chat(SYSTEM_PROMPT, prompt, timeout=300)
 
 
 def _kall_api(prompt: str, modell: str) -> str:

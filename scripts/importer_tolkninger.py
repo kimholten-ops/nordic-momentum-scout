@@ -24,8 +24,11 @@ FIL = ROOT / "data" / "ollama" / "tolkninger.jsonl"
 FIL_KL = ROOT / "data" / "ollama" / "klassifiseringer.jsonl"
 FIL_RAP = ROOT / "data" / "ollama" / "rapporter.jsonl"
 FIL_MED = ROOT / "data" / "ollama" / "medier.jsonl"
+FIL_UR = ROOT / "data" / "ollama" / "utvidet_rapporter.jsonl"
+FIL_UN = ROOT / "data" / "ollama" / "utvidet_nyheter.jsonl"
 GREN_FILER = {FIL: "data/ollama/tolkninger.jsonl", FIL_KL: "data/ollama/klassifiseringer.jsonl",
-              FIL_RAP: "data/ollama/rapporter.jsonl", FIL_MED: "data/ollama/medier.jsonl"}
+              FIL_RAP: "data/ollama/rapporter.jsonl", FIL_MED: "data/ollama/medier.jsonl",
+              FIL_UR: "data/ollama/utvidet_rapporter.jsonl", FIL_UN: "data/ollama/utvidet_nyheter.jsonl"}
 BORS = {".OL": "Oslo Børs", ".ST": "Stockholm", ".HE": "Helsinki", ".CO": "København"}
 SIDEN: str | None = None  # bare rader tolket etter dette (lokal tid, ISO), se --siden-timer
 
@@ -213,6 +216,27 @@ def kjor_medier(fil=FIL_MED) -> dict:
         return medietone.importer(con, rader)
 
 
+def kjor_utvidet(fil_r=FIL_UR, fil_n=FIL_UN) -> dict:
+    """Flere parametere (src/utvidet.py) -> utvidet_rapport / utvidet_nyhet."""
+    from src import utvidet
+
+    def les(fil):
+        ut = []
+        if fil.exists():
+            for linje in _linjer(fil):
+                try:
+                    ut.append(json.loads(linje))
+                except ValueError:
+                    continue
+        return ut
+
+    rapporter, nyheter = les(fil_r), les(fil_n)
+    if not rapporter and not nyheter:
+        return {"rapporter": 0, "nyheter": 0}
+    with db.session() as con:
+        return utvidet.importer(con, rapporter, nyheter)
+
+
 if __name__ == "__main__":
     if "--siden-timer" in sys.argv:
         timer = float(sys.argv[sys.argv.index("--siden-timer") + 1])
@@ -223,4 +247,5 @@ if __name__ == "__main__":
     print("Klassifiseringer:", kjor_klassifiseringer())
     print("Rapporttall:", kjor_rapporter())
     print("Medietone:", kjor_medier())
+    print("Utvidet:", kjor_utvidet())
     sys.exit(0)

@@ -100,6 +100,41 @@ trenger språkmodell. Vakten henter den hvert annet minutt, tolker med Ollama
 og pusher svarene; neste nyhetsrunde importerer dem (`--siden-timer 24`),
 kjører hjernen og varsler. Fra børsmelding til varsel: omtrent 10–20 minutter.
 
+**Qwen4 lokalt (llama.cpp)** (`src/lokal_llm.py`): i stedet for Ollama kan
+PC-en bruke Qwen4-35B-A3B via `llama-server`. Ollamas egen Qwen4 er 36 GB og
+passer ikke på et 16 GB-kort; Unsloth-versjonen `UD-Q3_K_XL` (ca. 31 GB) leser
+en del av modellen fra SSD. Prøvekjøring 12.12.2026 (30 rapporter, 40
+meldinger): færre grove feil enn qwen2.5/qwen3/gemma3 (ingen segmenttall som
+konserntall, ingen nettoresultat som driftsresultat, riktige enheter) og mer
+edruelig klassifisering, men den setter sjeldnere «hevet/senket» på utsikter.
+Ca. 14 s per rapport eller melding med dagens prompter.
+
+Slik slås den på: lag `lokal.env` i repomappen (ikke i git) med
+`LOKAL_LLM=llamacpp`, og eventuelt `LLAMA_SERVER=C:\sti\til\llama-server.exe`
+(ellers letes det i PATH og i `Nedlastinger\momentum-qwen4\llama\`). Bruk
+Vulkan-bygget av llama.cpp for AMD-kort. Vakten starter serveren når det er
+noe å tolke, setter nattfabrikken på pause (`FABRIKK_PAUSE`) og stopper
+serveren etter `LLAMACPP_HOLD_MIN` (20) minutter uten arbeid. Modellnavnet i
+jsonl-radene blir `qwen4-35b-a3b`.
+
+**Flere parametere** (`src/utvidet.py`, utprøvende): med Qwen4 tolker vakten
+også ferske rapporter og meldinger med flere felt — margin bedre/svakere,
+utbytte, kapitalrisiko, markedsutsikter, ledelsens forbehold, engangsposter;
+og for meldinger kursdriver 0–3, bindende avtale eller intensjon, og om
+innsidere deltar. Svarene går til `data/ollama/utvidet_*.jsonl` → tabellene
+`utvidet_rapport` og `utvidet_nyhet` (importeres med de andre tolkningene).
+Produksjonen (rapporttall, klassifiseringer, hjernen) røres ikke. Historikken
+tolkes om natten:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\utvidet_natt.ps1   # stopper 07:30
+python -m scripts.utvidet_tolk --siden 2024-12-01 --maks 20          # prøverunde
+```
+
+Når det er nok historikk: `python -m scripts.test_hjerne_egenskaper
+--bare-utvidet` viser om hver ny parameter bedrer rangkorrelasjonen i
+walk-forward-testen. Bare det som hjelper, tas inn i hjernen.
+
 **Kurser gjennom dagen** (`src/intradag.py`): hver nyhetsrunde henter, høyst
 hvert 30. minutt i børstiden, 15-minutterskurser fra Yahoo (ca. 15 min
 forsinket) for ASK-aksjene. Kandidatene får kjøpsgrense og stopp fra siste
