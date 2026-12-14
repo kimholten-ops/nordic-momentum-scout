@@ -44,7 +44,11 @@ MAKS_ANDEL_AKSJE = 1 / 12
 MAKS_ANDEL_SEKTOR = 0.25
 KILDESKATT = {".OL": 0.0, ".ST": 0.15, ".HE": 0.15, ".CO": 0.15}
 FOND_KOSTNAD_AAR = 0.002  # indeksfond, årlig forvaltningshonorar (bare OSEBX; URTH har det i kursen)
-TILBAKETEST_V = 2  # økes når tilbaketesten endres, så lagret resultat regnes på nytt
+ETTER_KJOP = True  # grensene gjelder andelen etter kjøpet (fra OPPSTART_AKSJER aksjer)
+OPPSTART_AKSJER = 12
+MIN_KJOP = 1000  # kr; mindre kjøp enn dette lønner seg ikke med kurtasjen
+UTBETALING_DAGER = 21  # utbytte regnes som utbetalt ca. tre uker etter eksdato
+TILBAKETEST_V = 3  # økes når tilbaketesten endres, så lagret resultat regnes på nytt
 
 SKJEMA = """
 CREATE TABLE IF NOT EXISTS maanedsdata (
@@ -237,9 +241,13 @@ class Portefolje:
     innskutt: float = 0.0
     kjop: list[dict] = field(default_factory=list)
     utbytte_mottatt: float = 0.0
+    opptjent: list = field(default_factory=list)  # (betalingsdato, beløp): utbytte etter eksdato, ikke utbetalt
+
+    def aksjeverdi(self, d: Data, m: str) -> float:
+        return sum(a * _kurs(d, y, m) * nok_kurs(d, y, m) for y, a in self.antall.items())
 
     def verdi(self, d: Data, m: str) -> float:
-        return self.kontanter + sum(a * _kurs(d, y, m) * nok_kurs(d, y, m) for y, a in self.antall.items())
+        return self.kontanter + sum(b for _, b in self.opptjent) + self.aksjeverdi(d, m)
 
     def andeler(self, d: Data, m: str) -> tuple[dict[str, float], dict[str, float]]:
         tot = self.verdi(d, m) or 1.0
@@ -258,10 +266,25 @@ def _kurs(d: Data, y: str, m: str) -> float:
     return 0.0
 
 
-def velg(kandidater: list[dict], p: Portefolje, d: Data, m: str) -> dict | None:
+def velg(kandidater: list[dict], p: Portefolje, d: Data, m: str, belop: float | None = None,
+         etter_kjop: bool | None = None) -> dict | None:
+    """Beste kandidat innenfor grensene. Med `belop` og etter_kjop sjekkes andelene slik de blir
+    ETTER kjøpet, men først når porteføljen har OPPSTART_AKSJER aksjer (før det er 1/12 umulig)."""
+    etter_kjop = ETTER_KJOP if etter_kjop is None else etter_kjop
     andel, sektor = p.andeler(d, m) if p.antall else ({}, {})
+    tot = p.aksjeverdi(d, m) if p.antall else 0.0
+    etter = etter_kjop and belop and len(p.antall) >= OPPSTART_AKSJER and tot > 0
     for k in sorted((k for k in kandidater if not k["utelatt"] and k["poeng"]), key=lambda k: -k["poeng"]):
-        if andel.get(k["yahoo"], 0) >= MAKS_ANDEL_AKSJE or sektor.get(k["sektor"], 0) >= MAKS_ANDEL_SEKTOR:
+        if etter:
+            # Kjøp for høyst så mye at aksjen og sektoren holder seg under grensene etterpå;
+            # resten blir stående som kontanter til neste måned.
+            nytot, v = tot + belop, p.verdi(d, m)
+            rom = min(MAKS_ANDEL_AKSJE * nytot - andel.get(k["yahoo"], 0) * v,
+                      MAKS_ANDEL_SEKTOR * nytot - sektor.get(k["sektor"], 0) * v, belop)
+            if rom < MIN_KJOP:
+                continue
+            return {**k, "belop": rom}
+        elif andel.get(k["yahoo"], 0) >= MAKS_ANDEL_AKSJE or sektor.get(k["sektor"], 0) >= MAKS_ANDEL_SEKTOR:
             continue
         return k
     return None
@@ -284,15 +307,20 @@ def tilbaketest(d: Data, fra: str, til: str, belop: float = BELOP, hver: int = 1
     ref = {s: 0.0 for s in REFERANSER}  # andeler i indeksfondene
     m, i, kurve = fra, 0, []
     while m <= til:
-        # Utbytte fra forrige måned (eksdato), netto kildeskatt, til kontanter.
+        # Utbytte med eksdato forrige måned opptjenes på beholdningen da (før månedens kjøp),
+        # og blir kontanter først når det er utbetalt (eksdato + UTBETALING_DAGER).
         forrige = _maaned(m, -1)
         for y, a in p.antall.items():
             skatt = KILDESKATT.get(marked.suffiks(y) or "", 0.15)
             for dd, b in d.utb.get(y, []):
                 if dd[:7] == forrige:
-                    netto = a * b * nok_kurs(d, y, forrige) * (1 - skatt)
-                    p.kontanter += netto
-                    p.utbytte_mottatt += netto
+                    betalt = (date.fromisoformat(dd) + timedelta(days=UTBETALING_DAGER)).isoformat()
+                    p.opptjent.append((betalt, a * b * nok_kurs(d, y, forrige) * (1 - skatt)))
+        forste = f"{m}-01"
+        for betalt, netto in [x for x in p.opptjent if x[0] < forste]:
+            p.kontanter += netto
+            p.utbytte_mottatt += netto
+        p.opptjent = [x for x in p.opptjent if x[0] >= forste]
         p.innskutt += belop
         p.kontanter += belop
         for s in ref:
@@ -307,15 +335,16 @@ def tilbaketest(d: Data, fra: str, til: str, belop: float = BELOP, hver: int = 1
                 kand = [{**v, "poeng": v["yield"]} for v in kand]
             elif modus == "tilfeldig":
                 kand = [{**v, "poeng": rng.random()} for v in kand]
-            k = velg(kand, p, d, forrige)
+            k = velg(kand, p, d, forrige, belop=p.kontanter)
             if k and p.kontanter > KURTASJE_KR * 3:
+                kjop = min(k.get("belop", p.kontanter), p.kontanter)
                 kurs_lok = d.kurs[k["yahoo"]][forrige] * (1 + _slipp(k["omsetning"]))
                 kr = nok_kurs(d, k["yahoo"], forrige)
-                antall = (p.kontanter - KURTASJE_KR) / (kurs_lok * kr)
+                antall = (kjop - KURTASJE_KR) / (kurs_lok * kr)
                 p.antall[k["yahoo"]] = p.antall.get(k["yahoo"], 0) + antall
                 p.kjop.append({"maaned": m, "yahoo": k["yahoo"], "navn": k["navn"], "yield": k["yield"],
-                               "rel": k["rel"], "belop": p.kontanter})
-                p.kontanter = 0.0
+                               "rel": k["rel"], "belop": kjop})
+                p.kontanter -= kjop
         kurve.append({"maaned": m, "innskutt": p.innskutt, "verdi": p.verdi(d, m),
                       **{s: ref[s] * d.kurs.get(s, {}).get(m, d.kurs.get(s, {}).get(forrige, 0)) for s in ref}})
         m, i = _maaned(m, 1), i + 1
@@ -380,11 +409,17 @@ def _modellportefolje(con, d: Data, na: datetime) -> tuple[Portefolje, list[dict
     for y, liste in d.utb.items():
         for dd, b in liste:
             utb.setdefault((y, dd), b)
+    i_dag = na.date().isoformat()
     for r in rader:
         skatt = KILDESKATT.get(marked.suffiks(r["yahoo"]) or "", 0.15)
         for (y, dd), b in utb.items():
             if y == r["yahoo"] and dd > r["dato"]:
-                p.utbytte_mottatt += r["antall"] * b * nok_kurs(d, y, m) * (1 - skatt)
+                netto = r["antall"] * b * nok_kurs(d, y, m) * (1 - skatt)
+                betalt = (date.fromisoformat(dd) + timedelta(days=UTBETALING_DAGER)).isoformat()
+                if betalt <= i_dag:
+                    p.utbytte_mottatt += netto
+                else:
+                    p.opptjent.append((betalt, netto))
     return p, rader
 
 
@@ -415,7 +450,7 @@ def kjor(con, na: datetime | None = None, varsle: bool = True) -> dict:
     # Kontantkonto: alle månedsinnskudd siden første kjøp + utbytte − kjøp (inkl. kurtasje).
     # Restbeløp og måneder uten kjøp blir stående og brukes på neste kjøp.
     kontanter = _kontanter(rader, p.utbytte_mottatt, _maaned(m, -1))
-    forslag = velg(kand, p, d, _maaned(m, -1))
+    forslag = velg(kand, p, d, _maaned(m, -1), belop=BELOP + kontanter)
     siste = _siste_kurser(con)
 
     # Månedens kjøp: første kjøring en børsdag i måneden (det finnes kurser fra i dag,
@@ -428,7 +463,7 @@ def kjor(con, na: datetime | None = None, varsle: bool = True) -> dict:
     fersk = bool(forslag) and (siste.get(forslag["yahoo"]) or ("",))[0] >= uke_siden
     if forslag and not har_kjopt and forslag.get("kurs") and bors_i_dag and fersk:
         kr = nok_kurs(d, forslag["yahoo"], _maaned(m, -1))
-        belop = BELOP + kontanter
+        belop = min(BELOP + kontanter, forslag.get("belop") or BELOP + kontanter)
         antall = math.floor((belop - KURTASJE_KR) / (forslag["kurs"] * kr))
         if antall >= 1:
             kost = antall * forslag["kurs"] * kr + KURTASJE_KR
@@ -481,8 +516,9 @@ def kjor(con, na: datetime | None = None, varsle: bool = True) -> dict:
         "maanedens_kjop": denne and {**denne, "navn": d.navn.get(denne["yahoo"], denne["yahoo"])},
         "kandidater": [{k: v[k] for k in ("yahoo", "navn", "sektor", "yield", "rel", "poeng", "aar", "kurs", "tidel",
                                            "omsetning", "utelatt")} for v in kand],
-        "portefolje": {"innskutt": _innskudd(rader, til), "verdi": aksjer + kontanter, "aksjer": aksjer,
-                       "kontanter": kontanter, "utbytte": p.utbytte_mottatt,
+        "portefolje": {"innskutt": _innskudd(rader, til), "aksjer": aksjer, "kontanter": kontanter,
+                       "opptjent": sum(b for _, b in p.opptjent),
+                       "verdi": aksjer + kontanter + sum(b for _, b in p.opptjent), "utbytte": p.utbytte_mottatt,
                        "kjop": rader,
                        "beholdning": [{"yahoo": y, "navn": d.navn.get(y, y), "antall": a,
                                        "verdi": a * ((siste.get(y) or (None, 0))[1] or 0) * nok_kurs(d, y, m)}

@@ -747,10 +747,10 @@ function utbytteFane() {
   const prosent = (v, d = 1) => v == null ? "–" : tall(v * 100, d) + " %";
   const billig = (rel) => rel == null ? "–" : rel >= 1.01 ? `avkastning ${tall((rel - 1) * 100)} % over vanlig` : rel <= 0.99 ? `avkastning ${tall((1 - rel) * 100)} % under vanlig` : "som vanlig";
   s.append(el("details", {class: "forklaring"}, el("summary", {text: "Slik fungerer utbyttesparingen"}), el("ul", {},
-    el("li", {text: `Hver måned kjøpes én aksje for ${tall(U.belop)} kr (kurtasjen er ${tall(U.kurtasje)} kr per handel, så ett kjøp i måneden holder den på rundt 1 %). Utbytte som kommer inn, legges til neste kjøp. Ingenting selges.`}),
+    el("li", {text: `Hver måned kjøpes én aksje for ${tall(U.belop)} kr (kurtasjen er ${tall(U.kurtasje)} kr per handel, så ett kjøp i måneden holder den på rundt 1 %). Utbytte regnes som utbetalt tre uker etter eksdato og legges til neste kjøp sammen med restbeløp fra tidligere måneder. Ingenting selges.`}),
     el("li", {text: "Kandidater: aksjer du kan ha på aksjesparekonto, med god omsetning (minst 5 mill. kr om dagen), utbytte hvert av de fem siste årene, uten store kutt (siste års utbytte minst halvparten av de to foregående årene) og uten store engangsutbytter."}),
     el("li", {text: "«Normal direkteavkastning» bruker medianen av de tre siste årenes utbytte, så et enkelt ekstraordinært utbytte ikke ser ut som en fast inntekt. Godtas mellom 3 og 12 %."}),
-    el("li", {text: "«Avkastning over vanlig» sammenligner dagens direkteavkastning med aksjens egen median de siste fem årene. Over vanlig betyr at aksjen er billig målt mot utbyttet, enten fordi kursen har falt eller fordi utbyttet har økt mer enn kursen. Månedens kjøp er den med best kombinasjon av høy avkastning og lav pris, så lenge ingen aksje blir over 1/12 og ingen sektor over 25 % av porteføljen."}),
+    el("li", {text: "«Avkastning over vanlig» sammenligner dagens direkteavkastning med aksjens egen median de siste fem årene. Over vanlig betyr at aksjen er billig målt mot utbyttet, enten fordi kursen har falt eller fordi utbyttet har økt mer enn kursen. Månedens kjøp er den med best kombinasjon av høy avkastning og lav pris. Fra og med 12 aksjer kjøpes det aldri mer enn at aksjen holder seg under 1/12 og sektoren under 25 % av porteføljen etter kjøpet; resten blir stående til neste måned."}),
     el("li", {text: "Tilbaketesten bruker aksjer som er på børs i dag. Selskaper som har gått konkurs eller blitt kjøpt opp, mangler, så alle tall for utbytteporteføljen er for gode. Sammenlign derfor mest med «tilfeldig blant kandidatene», som har den samme feilen."}),
     el("li", {text: "Utbytte fra Sverige, Finland og Danmark er regnet med 15 % kildeskatt. På aksjesparekonto må du ofte be om å få tilbake det som trekkes utover dette."}))));
 
@@ -768,7 +768,7 @@ function utbytteFane() {
   const P = U.portefolje || {}, T = U.tilbaketest;
   s.append(el("div", {class: "kpier"},
     kpi(tall(P.verdi) + " kr", `modellporteføljen nå (innskutt ${tall(P.innskutt)} kr, ${(P.kjop || []).length} kjøp` + (P.kontanter != null ? `, ${tall(P.kontanter)} kr i kontanter)` : ")")),
-    kpi(tall(P.utbytte) + " kr", "utbytte mottatt etter kildeskatt"),
+    kpi(tall(P.utbytte) + " kr", "utbytte mottatt etter kildeskatt" + (P.opptjent ? ` (+ ${tall(P.opptjent)} kr opptjent, ikke utbetalt)` : "")),
     ...(T ? [kpi(prosent(T.regel.aar), `per år i tilbaketesten ${T.fra.slice(0, 4)}–${T.til.slice(0, 4)}`),
              kpi(prosent(T.tilfeldig.aar), "tilfeldig blant de samme kandidatene"),
              kpi(prosent(T["OSEBX.OL"].aar), "indeksfond Oslo Børs, samme sparing"),
@@ -986,11 +986,27 @@ function hjerneFane() {
     kpi(k.rangkorrelasjon == null ? "–" : k.rangkorrelasjon.toLocaleString("nb-NO"), "rangkorrelasjon (kort)")));
   s.append(el("p", {class: "under", text: "Papirhandlene hjernen gjør med det den har lært, ligger under fanen Simulering."}));
 
+  // Logg over forslagene slik de faktisk ble gitt (simuleringen regnes på nytt hver kveld, loggen gjør ikke det).
+  const SL = st.signallogg || {}, navnS = {kort: `${p.horisont} dager`, hold: `${(st.hold || {}).dager || 50} dager`};
+  if (Object.keys(SL).length) {
+    s.append(el("h2", {text: "Faktiske forslag"}));
+    s.append(el("p", {class: "under", text: "Hvert anbefalt forslag lagres med tidspunkt, kurs, kjøpsgrense og stopp første gang det gis, og endres aldri. Utfallet regnes som en ekte ordre: ikke kjøpt hvis aksjen åpner over grensen, solgt ved stopp eller etter perioden. Dette er det ærlige målet på om hjernen virker; det tar noen måneder før det betyr noe."}));
+    s.append(el("div", {class: "kpier"}, ...Object.entries(SL).map(([k, v]) =>
+      kpi(v.ferdige ? pst(v.snitt_mer) : "–", `${navnS[k] || k}: ${v.anbefalt} forslag siden ${v.fra.slice(0, 10)}, ${v.fylt} kjøpt, ${v.ferdige} ferdige` + (v.ferdige ? `, ${Math.round(v.slo_bors * 100)} % slo børsen` : "")))));
+    const R = H.signallogg || [];
+    if (R.length) s.append(tabell([
+      {navn: "Forslag", vis: r => el("div", {}, el("div", {class: "navn", text: r.navn}), el("div", {class: "tick", text: `${navnS[r.strategi] || r.strategi} · ${r.logget.slice(0, 10)}`}))},
+      {navn: "Kjøp", vis: r => `${r.inn_dato}, maks ${kr(r.limit_pris)}`},
+      {navn: "Status", vis: r => r.status},
+      {navn: "Mot børsen", t: 1, vis: r => r.mer == null ? "–" : pst(r.mer), kl: r => r.mer == null ? "" : klasse(r.mer)},
+    ], R));
+  }
+
   const L = st.hold;
   if (L) {
     const t = L.trades;
     s.append(el("h2", {text: `Langsiktig: kjøp og hold ${L.dager} dager`}));
-    s.append(el("p", {class: "under", text: `Samme hjerne, men den lærer av utfallet etter ${L.dager} handelsdager og holder hver papirhandel så lenge, med stopp på ${String(L.stopp_atr).replace(".", ",")} × dagsvingningen (ATR). Egen papirportefølje på ${fmt(p.kapital)} kr og egne varsler («Langsiktig forslag»). Kostnaden fordeles over lengre tid, så strategien er mindre følsom for kurtasje og kursforskjell enn ${p.horisont}-dagersstrategien.`}));
+    s.append(el("p", {class: "under", text: `Samme hjerne, men den lærer av utfallet etter ${L.dager} handelsdager og holder hver papirhandel så lenge, med stopp på ${String(L.stopp_atr).replace(".", ",")} × dagsvingningen (ATR). Egen papirportefølje på ${fmt(p.kapital)} kr. Forslagene sendes ikke som varsel i observasjonsperioden: med kjøpsgrensen håndhevet er fordelen nær null. Kostnaden fordeles over lengre tid, så strategien er mindre følsom for kurtasje og kursforskjell enn ${p.horisont}-dagersstrategien.`}));
     s.append(el("div", {class: "kpier"},
       kpi(fmt(t.lukket), `lukkede handler (${t.stoppet} stoppet), ${t.apne} åpne`),
       kpi(t.treff == null ? "–" : Math.round(t.treff * 100) + " %", "treff etter kostnad"),

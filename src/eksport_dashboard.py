@@ -94,6 +94,10 @@ def bygg(con) -> dict:
     }
     for f in hjerne["forslag"]:
         f["bidrag"] = json.loads(f["bidrag"] or "[]")
+    if con.execute("SELECT name FROM sqlite_master WHERE name = 'signal_logg'").fetchone():
+        hjerne["signallogg"] = _rader(
+            con, "SELECT strategi, logget, navn, yahoo, inn_dato, limit_pris, stopp, pred, status, inn, ut_dato, ut, "
+            "netto, mer FROM signal_logg WHERE anbefalt = 1 ORDER BY logget DESC LIMIT 40")
     # Selskaper med innsidekjøp som mangler ticker: kan ikke backtestes eller handles.
     umappede = _rader(
         con,

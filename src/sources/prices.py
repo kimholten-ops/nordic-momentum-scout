@@ -7,9 +7,9 @@ betaler for sanntidsdata.
 from __future__ import annotations
 
 import sqlite3
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
-from src.config import INDEKSER, KURSHISTORIKK_DAGER, PRICE_BATCH_SIZE, PRICE_LOOKBACK_DAYS
+from src.config import INDEKSER, KURSHISTORIKK_DAGER, PRICE_BATCH_SIZE, PRICE_LOOKBACK_DAYS, TZ
 
 
 def _batcher(seq: list[str], n: int):
@@ -45,6 +45,7 @@ def _last_ned(con: sqlite3.Connection, symboler: list[str], start: str) -> int:
     import yfinance as yf
 
     rader = 0
+    i_dag = uferdig_dag()
     for gruppe in _batcher(symboler, PRICE_BATCH_SIZE):
         df = yf.download(
             gruppe,
@@ -72,6 +73,10 @@ def _last_ned(con: sqlite3.Connection, symboler: list[str], start: str) -> int:
                 # verdiløs for oss og ville ellers skjule en god rad.
                 if _f(rad.get("Close")) is None:
                     continue
+                # Dagens bar før alle nordiske børser har stengt er foreløpig: den
+                # ville ellers stoppe eller selge papirhandler på en uferdig kurs.
+                if i_dag and idx.date().isoformat() == i_dag:
+                    continue
                 # Upsert som aldri overskriver en kjent verdi med NULL.
                 con.execute(
                     "INSERT INTO kurser (yahoo, dato, open, high, low, close, volum, utbytte) VALUES (?,?,?,?,?,?,?,?) "
@@ -93,6 +98,12 @@ def _last_ned(con: sqlite3.Connection, symboler: list[str], start: str) -> int:
                 )
                 rader += 1
     return rader
+
+
+def uferdig_dag(na: datetime | None = None) -> str | None:
+    """Dagens dato hvis nordiske børser ikke har stengt ennå (før 18:00 norsk tid), ellers None."""
+    na = na or datetime.now(TZ)
+    return na.date().isoformat() if na.hour < 18 else None
 
 
 def oppdater(con: sqlite3.Connection, dager: int = PRICE_LOOKBACK_DAYS) -> int:

@@ -136,7 +136,8 @@ HJERNE_HORISONT_LANG = int(env("HJERNE_HORISONT_LANG", "20"))  # lang sikt på k
 # papirportefølje med egne varsler ved siden av 5-dagersstrategien.
 HJERNE_HORISONT_HOLD = int(env("HJERNE_HORISONT_HOLD", "50"))
 HJERNE_STOPP_ATR_HOLD = float(env("HJERNE_STOPP_ATR_HOLD", "4.0"))
-HJERNE_HOLD_VARSLE = env("HJERNE_HOLD_VARSLE", "1") == "1"
+# Av i observasjonsperioden (des. 2026): med kjøpsgrensen håndhevet er fordelen ~0 (+0,24 %, t 0,2).
+HJERNE_HOLD_VARSLE = env("HJERNE_HOLD_VARSLE", "0") == "1"
 HJERNE_HALVERINGSTID = float(env("HJERNE_HALVERINGSTID", "180"))  # dager: nyere utfall veier mer
 # Krymping mot 0 (antall "late" observasjoner per verdi). Analysen nov. 2026:
 # 50 halverte antall handler og snudde netto per handel fra ~0 til positiv;
@@ -177,6 +178,8 @@ ASK_FOKUS = env("ASK_FOKUS", "1") == "1"
 ASK_MHF = env("ASK_MHF", "0") == "1"
 if ASK_FOKUS:
     HJERNE_UTELAT += [("selskap.ask", "utenfor EØS")] + ([] if ASK_MHF else [("selskap.ask", "Growth/First North")])
+    # Uavklart ASK-status: vises og læres av, men blir ikke kjøpsforslag før status er bekreftet.
+    HJERNE_UTELAT += [("selskap.ask", "ukjent")]
 
 # Egenskaper som hentes og vises på dashboardet, men som modellen IKKE bruker.
 # Walk-forward-test nov. 2026: med alle nye kontekstegenskaper falt
