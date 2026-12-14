@@ -73,3 +73,13 @@ def test_kortsiktige_forslag_sendes_ikke_som_standard(monkeypatch):
     con.execute("INSERT INTO hjerne_forslag VALUES ('a', 1, 0, 0.01), ('b', 0, 0, 0.0)")
     assert hk.varsle(con) == 0 and not sendt
     assert dict(con.execute("SELECT nokkel, varslet FROM hjerne_forslag").fetchall()) == {"a": 2, "b": 0}
+
+
+def test_kontantkonto_beholder_restbelop():
+    from src import utbytte as u
+
+    rader = [{"dato": "2026-12-01", "belop": 2981.0}]
+    # Etter desemberkjøpet: 19 kr igjen; januarkjøpet får 3 000 + 19 (+ utbytte).
+    assert round(u._kontanter(rader, 0.0, "2026-12"), 2) == 19.0
+    assert round(u._kontanter(rader, 50.0, "2027-01"), 2) == 3069.0
+    assert u._innskudd([], "2027-01") == 0.0

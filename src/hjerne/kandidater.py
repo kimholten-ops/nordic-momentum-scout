@@ -123,10 +123,11 @@ def ranger(
             continue
         nk = (naa or {}).get(h.yahoo)
         naa_info = None
-        if nk and nk["dato"] > siste_kursdag and nk.get("sist"):
+        # Per aksje: en dagskurs for i dag på én aksje skal ikke stenge ute intradagkursene for alle.
+        if nk and nk["dato"] > s.datoer[-1] and nk.get("sist"):
             sist = nk["sist"]
             naa_info = {"kurs": sist, "tid": nk["tid"], "dato": nk["dato"], "dag": sist / s.close[-1] - 1,
-                        "siden_melding": _reaksjon(h.publisert, s.close[-1], nk, siste_kursdag)}
+                        "siden_melding": _reaksjon(h.publisert, s.close[-1], nk, s.datoer[-1])}
         i = s.indeks_etter(h.publisert[:10])
         if i >= len(s.datoer):
             status, dag_nr, inngang_faktisk, hittil = "venter", 0, None, None
@@ -139,6 +140,7 @@ def ranger(
             inn_dato = _legg_til_handelsdager(date.fromisoformat(siste_kursdag), 1)  # kjøp nå = neste åpning
 
         limit = sist * (1 + LIMIT_PAASLAG)
+        limit_nok = marked.til_nok(limit, h.yahoo)
         oms = marked.til_nok(marked.omsetning_nok(s, len(s.datoer)), h.yahoo)
         sa = stopp_andel(s, len(s.datoer), p_kort.stopp_atr)
         belop = p_kort.storrelse(sa, oms)
@@ -174,7 +176,9 @@ def ranger(
             "inn_dato": inn_dato.isoformat(), "limit": limit,
             "stopp": limit * (1 - sa),
             "kostnad": kost, "omsetning_nok": oms, "posisjon": belop,
-            "antall": int(belop // limit) if limit else 0, "for_liten": belop < p_kort.min_posisjon,
+            # Beløpet er i NOK, kursen i aksjens valuta (grov kurs fra config).
+            "antall": int(belop // limit_nok) if limit_nok else 0,
+            "for_liten": belop < p_kort.min_posisjon or not limit_nok or belop < limit_nok,
             "kort": k, "lang": lg, "score": score, "anbefaling": anbefaling,
             "kjop_horisont": "begge" if k["kjop"] and lg["kjop"] else ("kort" if k["kjop"] else ("lang" if lg["kjop"] else None)),
             "break_even": limit * (1 + kost),
