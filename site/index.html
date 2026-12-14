@@ -533,7 +533,7 @@ function utvalgFane() {
         el("span", {class: "u-merke", style: `--f:${ANB_FARGE[c.anbefaling]}`, text: c.filter ? "Filtrert bort" : ANB_TEKST[c.anbefaling]})),
       el("div", {class: "u-tall"},
         el("div", {}, el("b", {class: klasse(h.forventet), text: pst(h.forventet)}), el("span", {text: `forventet mot børsen, ${h.dager} dager`})),
-        el("div", {}, el("b", {text: Math.round((h.p_gevinst || 0) * 100) + " %"}), el("span", {text: "sjanse for gevinst"})),
+        el("div", {}, el("b", {text: Math.round((h.p_gevinst || 0) * 100) + " %"}), el("span", {text: "sjanse for å slå børsen"})),
         el("div", {}, el("b", {text: sc == null ? "–" : sc}), el("span", {text: "aksjescore av 100"}))),
       minigraf(c, 360, 120, true),
       el("div", {class: "u-forklaring-graf"},
@@ -604,7 +604,7 @@ function utvalgFane() {
         el("span", {class: "u-prikklite", style: `--f:${ANB_FARGE[c.anbefaling]}`, "data-hul": c.filter ? "1" : "0"}),
         el("span", {class: "u-navn"}, el("b", {text: c.navn}), el("small", {text: `${c.ticker}, ${BORS_TEKST[c.bors] || c.bors}, ${c.filter ? "filtrert bort" : ANB_TEKST[c.anbefaling].toLowerCase()}`})),
         minigraf(c),
-        el("span", {class: "u-forv"}, el("b", {class: klasse(h.forventet), text: pst(h.forventet)}), el("small", {text: `${h.dager} d, ${Math.round((h.p_gevinst || 0) * 100)} % sjanse`})),
+        el("span", {class: "u-forv"}, el("b", {class: klasse(h.forventet), text: pst(h.forventet)}), el("small", {text: `${h.dager} d, ${Math.round((h.p_gevinst || 0) * 100)} % sjanse for å slå børsen`})),
         el("span", {class: "u-score", title: "Aksjescore"}, el("span", {class: "u-meter"}, el("i", {style: `width:${sc ?? 0}%`})), el("small", {text: sc == null ? "ingen score" : `aksjescore ${sc}`})),
         el("span", {class: "u-hvorfor"},
           ...g.for.slice(0, 2).map(t => el("span", {class: "for", text: t})),
@@ -638,7 +638,7 @@ function kandidaterFane() {
   s.append(el("details", {class: "forklaring"}, el("summary", {text: "Slik leser du kandidatene"}), el("ul", {},
     el("li", {text: "Score 0–100: hvor høyt forventningen ligger sammenlignet med alle hendelser hjernen har vurdert (40 % kort, 60 % lang sikt). 80 betyr «bedre enn ca. 80 % av det den har sett» — ikke 80 % sjanse for gevinst."}),
     el("li", {text: "Forventet: netto meravkastning — etter kurtasje og slippage, og utover børsindeksen — dersom du kjøper på åpning og selger på sluttkurs etter horisonten."}),
-    el("li", {text: "Sannsynlighet for gevinst: sjansen for at én enkelt handel ender i pluss netto. Enkeltaksjer svinger mye, så den ligger sjelden langt over 50 %."}),
+    el("li", {text: "Sjanse for å slå børsen: modellens anslag på at én handel gjør det bedre enn børsen etter kostnader. Det er ikke sjansen for å tjene penger (aksjen kan slå børsen og likevel falle), og anslaget har vist seg for optimistisk: de 20 % mest lovende forslagene har historisk ikke slått børsen."}),
     el("li", {text: "Inngang maks er siste kurs + 1 % (limit). Stopp er inngang minus 2 × gjennomsnittlig daglig svingning. Break-even er kursen som dekker kostnadene. Forventet kurs er det kursen må være på salgsdagen for å gi den forventede nettogevinsten, gitt flatt marked."}),
     el("li", {text: `Foreslått beløp er det minste av: ${Math.round(st.param.maks_andel * 100)} % av kapitalen (spredning), beløpet der et stopp koster ca. ${Math.round(st.param.risiko * 100)} % av kapitalen (risiko), og ${Math.round(st.param.likviditet_tak * 100)} % av dagsomsetningen (likviditet). Under ${fmt(st.param.min_posisjon)} kr spiser kurtasjen for mye.`}),
     el("li", {text: "Merket (Kjøp / Følg med / Nøytral / Unngå) følger forventningen i kroner, ikke scoren. Kjøp krever at hjernens terskler for forventning og sikkerhet er nådd."}),
@@ -748,22 +748,26 @@ function utbytteFane() {
   const billig = (rel) => rel == null ? "–" : rel >= 1.01 ? `avkastning ${tall((rel - 1) * 100)} % over vanlig` : rel <= 0.99 ? `avkastning ${tall((1 - rel) * 100)} % under vanlig` : "som vanlig";
   s.append(el("details", {class: "forklaring"}, el("summary", {text: "Slik fungerer utbyttesparingen"}), el("ul", {},
     el("li", {text: `Hver måned kjøpes én aksje for ${tall(U.belop)} kr (kurtasjen er ${tall(U.kurtasje)} kr per handel, så ett kjøp i måneden holder den på rundt 1 %). Utbytte som kommer inn, legges til neste kjøp. Ingenting selges.`}),
-    el("li", {text: "Kandidater: aksjer du kan ha på aksjesparekonto, med god omsetning (minst 5 mill. kr om dagen), utbytte hvert av de fem siste årene, uten kutt og uten store engangsutbytter."}),
+    el("li", {text: "Kandidater: aksjer du kan ha på aksjesparekonto, med god omsetning (minst 5 mill. kr om dagen), utbytte hvert av de fem siste årene, uten store kutt (siste års utbytte minst halvparten av de to foregående årene) og uten store engangsutbytter."}),
     el("li", {text: "«Normal direkteavkastning» bruker medianen av de tre siste årenes utbytte, så et enkelt ekstraordinært utbytte ikke ser ut som en fast inntekt. Godtas mellom 3 og 12 %."}),
     el("li", {text: "«Avkastning over vanlig» sammenligner dagens direkteavkastning med aksjens egen median de siste fem årene. Over vanlig betyr at aksjen er billig målt mot utbyttet, enten fordi kursen har falt eller fordi utbyttet har økt mer enn kursen. Månedens kjøp er den med best kombinasjon av høy avkastning og lav pris, så lenge ingen aksje blir over 1/12 og ingen sektor over 25 % av porteføljen."}),
     el("li", {text: "Tilbaketesten bruker aksjer som er på børs i dag. Selskaper som har gått konkurs eller blitt kjøpt opp, mangler, så alle tall for utbytteporteføljen er for gode. Sammenlign derfor mest med «tilfeldig blant kandidatene», som har den samme feilen."}),
     el("li", {text: "Utbytte fra Sverige, Finland og Danmark er regnet med 15 % kildeskatt. På aksjesparekonto må du ofte be om å få tilbake det som trekkes utover dette."}))));
 
-  const f = U.forslag;
+  const mk = U.maanedens_kjop, f = U.forslag;
+  if (mk) s.append(el("div", {class: "ut-forslag"},
+    el("div", {class: "e", text: `Månedens kjøp (registrert ${mk.dato.slice(8, 10)}.${mk.dato.slice(5, 7)})`}),
+    el("h3", {text: `${mk.navn} (${mk.yahoo.split(".")[0]})`}),
+    el("div", {text: `${tall(mk.antall)} aksjer à ${kr(mk.kurs)} · ${tall(mk.belop)} kr inkl. kurtasje`})));
   if (f) s.append(el("div", {class: "ut-forslag"},
-    el("div", {class: "e", text: "Månedens kjøp"}),
+    el("div", {class: "e", text: mk ? "Neste kandidat (rangeringen kan endre seg før neste måned)" : "Månedens kjøp"}),
     el("h3", {text: `${f.navn} (${f.yahoo.split(".")[0]})`}),
     el("div", {text: `Normal direkteavkastning ${prosent(f.yield)} · ${billig(f.rel)} · utbytte alle fem år · ${f.sektor}` + (f.tidel ? ` · aksjescore-tidel ${f.tidel} av 10` : "")}),
     el("div", {class: "under", text: `Siste kurs ${kr(f.kurs)}. Utbytte per aksje siste tre år: ${(f.aar || []).slice(0, 3).map(x => tall(x, 2)).join(" · ")}`})));
 
   const P = U.portefolje || {}, T = U.tilbaketest;
   s.append(el("div", {class: "kpier"},
-    kpi(tall(P.verdi) + " kr", `modellporteføljen nå (innskutt ${tall(P.innskutt)} kr, ${(P.kjop || []).length} kjøp)`),
+    kpi(tall(P.verdi) + " kr", `modellporteføljen nå (innskutt ${tall(P.innskutt)} kr, ${(P.kjop || []).length} kjøp` + (P.kontanter != null ? `, ${tall(P.kontanter)} kr i kontanter)` : ")")),
     kpi(tall(P.utbytte) + " kr", "utbytte mottatt etter kildeskatt"),
     ...(T ? [kpi(prosent(T.regel.aar), `per år i tilbaketesten ${T.fra.slice(0, 4)}–${T.til.slice(0, 4)}`),
              kpi(prosent(T.tilfeldig.aar), "tilfeldig blant de samme kandidatene"),

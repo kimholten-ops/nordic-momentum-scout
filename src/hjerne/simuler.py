@@ -223,6 +223,10 @@ def kjor(hendelser: list[Hendelse], kurser: dict[str, marked.Serie], p: Param | 
                 inn = s.open[i]
                 if not inn:
                     continue
+                # Samme kjøpsgrense som forslagene: åpner aksjen over forrige sluttkurs + 1 %, blir det ikke kjøp.
+                if i > 0 and s.close[i - 1] and inn > s.close[i - 1] * (1 + LIMIT_PAASLAG):
+                    rad["filter"] = rad["filter"] or "kjøpsgrense=åpnet over"
+                    continue
                 sa = stopp_andel(s, i, p.stopp_atr)
                 belop = p.storrelse(sa, marked.til_nok(marked.omsetning_nok(s, i), h.yahoo), kapital)
                 belop = min(belop, kapital - sum(x.belop for x in apne))  # bare ledig kontant

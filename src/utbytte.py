@@ -43,7 +43,8 @@ MAKS_SVINGNING = float(env("UTBYTTE_MAKS_SVINGNING", "0.75"))  # variasjonskoeff
 MAKS_ANDEL_AKSJE = 1 / 12
 MAKS_ANDEL_SEKTOR = 0.25
 KILDESKATT = {".OL": 0.0, ".ST": 0.15, ".HE": 0.15, ".CO": 0.15}
-FOND_KOSTNAD_AAR = 0.002  # indeksfond, årlig forvaltningshonorar
+FOND_KOSTNAD_AAR = 0.002  # indeksfond, årlig forvaltningshonorar (bare OSEBX; URTH har det i kursen)
+TILBAKETEST_V = 2  # økes når tilbaketesten endres, så lagret resultat regnes på nytt
 
 SKJEMA = """
 CREATE TABLE IF NOT EXISTS maanedsdata (
@@ -297,7 +298,9 @@ def tilbaketest(d: Data, fra: str, til: str, belop: float = BELOP, hver: int = 1
         for s in ref:
             kurs = d.kurs.get(s, {}).get(forrige)
             if kurs:
-                ref[s] = ref[s] * (1 - FOND_KOSTNAD_AAR / 12) + belop / kurs
+                # URTH er et fond med kostnadene trukket i kursen; OSEBX er en indeks og får fondskostnad.
+                kost = FOND_KOSTNAD_AAR / 12 if s == "OSEBX.OL" else 0.0
+                ref[s] = ref[s] * (1 - kost) + belop / kurs
         if i % hver == hver - 1:
             kand = [v for y in univers if (v := vurder(d, y, m))]
             if modus == "hoyest_yield":
@@ -385,6 +388,20 @@ def _modellportefolje(con, d: Data, na: datetime) -> tuple[Portefolje, list[dict
     return p, rader
 
 
+def _innskudd(rader: list[dict], til: str) -> float:
+    """Månedsinnskudd fra måneden med første kjøp til og med måneden `til` (ÅÅÅÅ-MM)."""
+    if not rader:
+        return 0.0
+    m, n = min(r["dato"][:7] for r in rader), 0
+    while m <= til:
+        n, m = n + 1, _maaned(m, 1)
+    return BELOP * n
+
+
+def _kontanter(rader: list[dict], utbytte: float, til: str) -> float:
+    return max(0.0, _innskudd(rader, til) + utbytte - sum(r["belop"] for r in rader))
+
+
 def kjor(con, na: datetime | None = None, varsle: bool = True) -> dict:
     from src.notify import esc, send
 
@@ -395,9 +412,9 @@ def kjor(con, na: datetime | None = None, varsle: bool = True) -> dict:
     m = na.strftime("%Y-%m")
     kand = kandidater_naa(con, d, na)
     p, rader = _modellportefolje(con, d, na)
-    # Utbytte som ennå ikke er brukt på kjøp, legges til månedens beløp.
-    brukt = sum(r["belop"] for r in rader) - BELOP * len({r["dato"][:7] for r in rader})
-    kontanter = max(0.0, p.utbytte_mottatt - max(0.0, brukt))
+    # Kontantkonto: alle månedsinnskudd siden første kjøp + utbytte − kjøp (inkl. kurtasje).
+    # Restbeløp og måneder uten kjøp blir stående og brukes på neste kjøp.
+    kontanter = _kontanter(rader, p.utbytte_mottatt, _maaned(m, -1))
     forslag = velg(kand, p, d, _maaned(m, -1))
     siste = _siste_kurser(con)
 
@@ -437,27 +454,35 @@ def kjor(con, na: datetime | None = None, varsle: bool = True) -> dict:
     # Tilbaketest (regnes på nytt én gang i måneden).
     gml = con.execute("SELECT data FROM utbytte_status WHERE id = 1").fetchone()
     gml = json.loads(gml[0]) if gml else {}
-    test = gml.get("tilbaketest") if gml.get("tilbaketest", {}).get("til") == _maaned(m, -1) else None
+    gt = gml.get("tilbaketest") or {}
+    test = gt if gt.get("til") == _maaned(m, -1) and gt.get("v") == TILBAKETEST_V else None
     if test is None and d.kurs.get("OSEBX.OL"):
         fra = "2013-04"
         r = tilbaketest(d, fra, _maaned(m, -1))
         tilf = [irr(tilbaketest(d, fra, _maaned(m, -1), modus="tilfeldig", frø=s)["kurve"], "verdi") for s in range(10)]
         k = r["kurve"]
-        test = {"fra": fra, "til": _maaned(m, -1), "innskutt": k[-1]["innskutt"],
+        test = {"v": TILBAKETEST_V, "fra": fra, "til": _maaned(m, -1), "innskutt": k[-1]["innskutt"],
                 "regel": {"verdi": k[-1]["verdi"], "aar": irr(k, "verdi")},
                 "tilfeldig": {"aar": st.mean(tilf)},
                 **{s: {"verdi": k[-1][s], "aar": irr(k, s), "navn": navn} for s, navn in REFERANSER.items()},
                 "kurve": [{"m": x["maaned"], "inn": round(x["innskutt"]), "regel": round(x["verdi"]),
-                           "osebx": round(x["OSEBX.OL"]), "verden": round(x["URTH"])} for x in k[::3]],
+                           "osebx": round(x["OSEBX.OL"]), "verden": round(x["URTH"])}
+                          for x in k[::3] + ([k[-1]] if (len(k) - 1) % 3 else [])],
                 "utbytte_mottatt": r["utbytte_mottatt"]}
 
-    verdi = sum(a * ((siste.get(y) or (None, 0))[1] or 0) * nok_kurs(d, y, m) for y, a in p.antall.items())
+    aksjer = sum(a * ((siste.get(y) or (None, 0))[1] or 0) * nok_kurs(d, y, m) for y, a in p.antall.items())
+    til = m if any(r["dato"][:7] == m for r in rader) else _maaned(m, -1)
+    kontanter = _kontanter(rader, p.utbytte_mottatt, til)
+    denne = next((r for r in reversed(rader) if r["dato"][:7] == m), None)
     status = {
         "oppdatert": na.isoformat(timespec="seconds"), "belop": BELOP, "kurtasje": KURTASJE_KR,
         "forslag": forslag and {k: forslag[k] for k in ("yahoo", "navn", "sektor", "yield", "rel", "aar", "kurs", "tidel")},
+        # Registrert kjøp denne måneden (fra kjøpsloggen); da er «forslag» bare neste kandidat.
+        "maanedens_kjop": denne and {**denne, "navn": d.navn.get(denne["yahoo"], denne["yahoo"])},
         "kandidater": [{k: v[k] for k in ("yahoo", "navn", "sektor", "yield", "rel", "poeng", "aar", "kurs", "tidel",
-                                           "omsetning", "utelatt")} for v in kand[:60]],
-        "portefolje": {"innskutt": sum(r["belop"] for r in rader), "verdi": verdi, "utbytte": p.utbytte_mottatt,
+                                           "omsetning", "utelatt")} for v in kand],
+        "portefolje": {"innskutt": _innskudd(rader, til), "verdi": aksjer + kontanter, "aksjer": aksjer,
+                       "kontanter": kontanter, "utbytte": p.utbytte_mottatt,
                        "kjop": rader,
                        "beholdning": [{"yahoo": y, "navn": d.navn.get(y, y), "antall": a,
                                        "verdi": a * ((siste.get(y) or (None, 0))[1] or 0) * nok_kurs(d, y, m)}

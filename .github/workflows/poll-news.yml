@@ -87,6 +87,7 @@ jobs:
           DASHBOARD_URL: ${{ vars.DASHBOARD_URL }}
           HJERNE_VARSLE: ${{ vars.HJERNE_VARSLE || '1' }}
           HJERNE_KORT_PUSH: ${{ vars.HJERNE_KORT_PUSH || '0' }}
+          HJERNE_HOLD_VARSLE: ${{ vars.HJERNE_HOLD_VARSLE || '1' }}
         run: python -m src.hjerne_kjor
 
       - name: Medieomtale og søketrender (samles inn, brukes ikke ennå)
