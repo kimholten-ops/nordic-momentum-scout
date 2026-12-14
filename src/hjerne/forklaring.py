@@ -64,6 +64,7 @@ FILTER = {
     "innside.kurs_vs_innsider=ukjent": "vi vet ikke hvilken kurs innsideren betalte (ofte tildeling eller opsjoner)",
     "selskap.ask=utenfor EØS": "selskapet er hjemmehørende utenfor EØS og kan ikke kjøpes på aksjesparekonto",
     "selskap.ask=Growth/First North": "aksjen handles på Euronext Growth/First North og kan ikke ligge på aksjesparekonto ennå",
+    "selskap.ask=ukjent": "vi har ikke fått bekreftet at aksjen kan ligge på aksjesparekonto",
     "kjøpsgrense=åpnet over": "aksjen åpnet over kjøpsgrensen (forrige sluttkurs + 1 %), så kjøpsordren ble ikke fylt",
 }
 
