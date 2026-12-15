@@ -20,7 +20,7 @@ from src.config import (HJERNE_HOLD_VARSLE, HJERNE_HORISONT_HOLD, HJERNE_HORISON
                         HJERNE_KORT_PUSH, HJERNE_VARSLE, TZ)
 from src.hjerne import kandidater as kand
 from src.hjerne import hendelser as hh
-from src.hjerne import signallogg, simuler
+from src.hjerne import laering, signallogg, simuler
 from src.notify import esc, send
 
 
@@ -217,9 +217,13 @@ def kjor(varsle_nye: bool = HJERNE_VARSLE) -> dict:
                                   intradag.last(con))
                       if res.modell and res_lang.modell else [])
         # Permanent logg over forslagene slik de ble gitt, med utfall etter ekte ordreregler.
-        signallogg.logg(con, "kort", res.forslag, p)
-        signallogg.logg(con, "hold", res_hold.forslag, p_hold)
+        na = datetime.now(TZ)
+        signallogg.logg(con, "kort", res.forslag, p, na)
+        signallogg.logg(con, "hold", res_hold.forslag, p_hold, na)
         signallogg.evaluer(con, kurser)
+        with laering.isolert(con):
+            laering.oppdater(con, kurser, [(p, res), (p_lang, res_lang), (p_hold, res_hold)],
+                             hendelser, na, kandidater)
         ekstra = {
             "signallogg": signallogg.sammendrag(con),
             "kandidater": kandidater,

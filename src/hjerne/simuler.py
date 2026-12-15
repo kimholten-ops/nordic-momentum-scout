@@ -280,6 +280,10 @@ def kjor(hendelser: list[Hendelse], kurser: dict[str, marked.Serie], p: Param | 
         filt = p.utelatt(h.egenskaper)
         aksepter = (pred >= p.min_edge and sikk >= p.min_sikkerhet and ledig > 0 and not filt
                     and not any(t.slug == h.slug for t in apne))
+        grunn = filt
+        if not aksepter and not grunn:
+            grunn = ("lav forventning" if pred < p.min_edge else "lav sikkerhet" if sikk < p.min_sikkerhet
+                     else "full portefølje" if ledig <= 0 else "allerede i porteføljen")
         limit = sist * (1 + LIMIT_PAASLAG)
         sa = stopp_andel(s, len(s.datoer), p.stopp_atr)
         belop = p.storrelse(sa, marked.til_nok(marked.omsetning_nok(s, len(s.datoer)), h.yahoo), kapital)
@@ -289,7 +293,7 @@ def kjor(hendelser: list[Hendelse], kurser: dict[str, marked.Serie], p: Param | 
             "publisert": h.publisert, "pred": pred, "sikkerhet": sikk, "bidrag": bidrag[:4],
             "siste_kurs": sist, "limit": limit, "stopp": limit * (1 - sa), "belop": belop,
             "inn_dato": inn_dag.isoformat(), "ut_dato": _legg_til_handelsdager(inn_dag, p.horisont).isoformat(),
-            "beskrivelse": h.beskrivelse, "anbefalt": int(aksepter), "filter": filt,
+            "beskrivelse": h.beskrivelse, "anbefalt": int(aksepter), "filter": filt, "grunn": grunn,
         })
         if aksepter:
             ledig -= 1

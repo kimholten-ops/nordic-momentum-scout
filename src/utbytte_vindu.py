@@ -8,6 +8,7 @@ from datetime import datetime, timedelta
 
 from src import notify, utbytte as u, utbytte_anslag as kilde
 from src.config import TZ
+from src.hjerne import laering
 
 
 def i_vindu(na):
@@ -157,6 +158,8 @@ def vurder(con, na, d, kand, siste, tider, p, rader, saldo):
                    med_anslag=len(anslag), vurdert=len(kandidater), kvalifisert=len(valg))
     con.execute("INSERT INTO utbytte_vurdering (maaned, type, data) VALUES (?,?,?)",
                 (m, type_, json.dumps(rapport, ensure_ascii=False, allow_nan=False)))
+    with laering.isolert(con):
+        laering.utbytte(con, rapport, kand, valg)
     if type_ == "valg" and not har_kjopt:
         f = valg[0]
         con.execute("INSERT INTO utbytte_kjop VALUES (?,?,?,?,?,?)",
