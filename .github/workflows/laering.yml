@@ -1,0 +1,41 @@
+name: Læringslogg
+
+# Første import eller manuell kontroll. Vanlig oppfølging går i hjernejobben.
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/fase-0-news-alerts-6rwidd]
+    paths: [".github/workflows/laering.yml"]
+
+concurrency:
+  group: momentum-data
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  importer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements-dev.txt
+      - name: Test læringsloggen og sparevinduet uten varsler
+        run: python -m pytest -q tests/test_laering.py tests/test_sparevindu.py
+      - name: Hent databasen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python -m scripts.db_lagring hent
+      - name: Les eksisterende vurderinger og mål utfall
+        id: logg
+        run: python -m src.hjerne.laering
+      - name: Lagre nye målinger
+        if: steps.logg.outputs.endret == 'ja'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python -m scripts.db_lagring last-opp
