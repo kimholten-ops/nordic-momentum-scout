@@ -222,6 +222,7 @@
   <section id="kandidater" hidden></section>
   <section id="aksjescore" hidden></section>
   <section id="utbytte" hidden></section>
+  <section id="laering" hidden></section>
   <section id="simulering" hidden></section>
   <section id="oversikt" hidden></section>
   <section id="hjerne" hidden></section>
@@ -233,7 +234,7 @@
 
 <script>
 "use strict";
-const FANER = [["utvalg","Utvalg"],["kandidater","Kandidater"],["aksjescore","Aksjescore"],["utbytte","Utbytte"],["simulering","Simulering"],["oversikt","Oversikt"],["hjerne","Hjerne"],["handler","Innsidehandler"],["backtest","Backtest"],["nyheter","Nyheter"],["drift","Drift"]];
+const FANER = [["utvalg","Utvalg"],["kandidater","Kandidater"],["aksjescore","Aksjescore"],["utbytte","Utbytte"],["laering","Læring"],["simulering","Simulering"],["oversikt","Oversikt"],["hjerne","Hjerne"],["handler","Innsidehandler"],["backtest","Backtest"],["nyheter","Nyheter"],["drift","Drift"]];
 const ROLLER = {ceo:"CEO",cfo:"CFO",styreleder:"Styreleder",styremedlem:"Styremedlem",ledelse:"Ledelse",naerstaaende:"Nærstående",ukjent:"Ukjent"};
 const RETNING = {kjop:"Kjøp",salg:"Salg",tildeling:"Tildeling",annet:"Annet"};
 let D = null;
@@ -739,6 +740,82 @@ function aksjescoreFane() {
   tegn();
 }
 
+function laeringFane() {
+  const s = document.getElementById("laering"), L = D.laering;
+  s.replaceChildren(el("h2", {text: "Hvordan gikk det med aksjene vi vurderte?"}));
+  if (!L?.oversikt?.length) {
+    s.append(el("p", {class: "tom", text: "Venter på de første vurderingene."}));
+    return;
+  }
+  s.append(el("p", {class: "under", text: "Vi lagrer første observerte vurdering per hendelse og ett utbyttevalg per aksje per måned. Samme hendelse kan finnes i både Utvalg og papirstrategiene. De måles hver for seg."}));
+  const gruppe = {førstevalg: "Førstevalg", alternativ: "Andre kvalifiserte", valgt: "Anbefalt", utelatt: "Valgt bort", kjøp: "Kjøp", "følg med": "Følg med", nøytral: "Nøytral", unngå: "Unngå", filtrert: "Filtrert bort", ukjent: "Ukjent vurdering"};
+  const rekkefolge = Object.keys(gruppe);
+  const andel = v => v == null ? "–" : fmt(v * 100, 1) + " %";
+  const periode = h => h.endsWith("d") ? h.slice(0, -1) + (h === "1d" ? " børsdag" : " børsdager") : h.slice(0, -1) + " måneder";
+  const titler = {utvalg: "Momentum · Utvalg", utbytte: "Utbytte", momentum: "Momentum · papirstrategier"};
+  for (const type of Object.keys(titler)) {
+    const o = L.oversikt.find(r => r.type === type);
+    if (!o) continue;
+    const u = o.type === "utbytte", tittel = titler[type], standard = u ? "12m" : "5d";
+    const rader = L.grupper.filter(r => r.type === o.type);
+    const valg = el("select", {"aria-label": "Måleperiode for " + tittel.toLowerCase()},
+      ...Array.from(new Set(rader.map(r => r.periode))).sort((a,b) => parseInt(a) * (a.endsWith("d") ? 1 : 21) - parseInt(b) * (b.endsWith("d") ? 1 : 21))
+        .map(h => el("option", {value: h, text: periode(h)})));
+    valg.value = standard;
+    const innhold = el("div", {"aria-live": "polite"});
+    s.append(el("h2", {text: tittel}), el("div", {class: "kpier"},
+      kpi(fmt(o.antall), "vurderinger fra " + dato(o.fra)), kpi(fmt(o.aksjer), "ulike aksjer"),
+      kpi(fmt(o.dager), "datoer med vurderinger"), u ? kpi(fmt(o.anslag), "lagrede årsanslag") : null),
+      el("label", {}, "Vis resultat etter ", valg), innhold);
+    function tegn() {
+      const h = valg.value, liste = rader.filter(r => r.periode === h)
+        .sort((a,b) => rekkefolge.indexOf(a.gruppe) - rekkefolge.indexOf(b.gruppe));
+      const sum = k => liste.reduce((n,r) => n + r[k], 0);
+      const ukjent = liste.find(r => r.gruppe === "ukjent");
+      const status = [fmt(sum("venter")) + " venter", fmt(sum("malt")) + " med avkastning", fmt(sum("sammenlignet")) + " med børsindeks"];
+      if (sum("mangler")) status.push(fmt(sum("mangler")) + " mangler kurs eller indeks");
+      innhold.replaceChildren(el("p", {class: "under", text: status.join(" · ")}));
+      if (ukjent) innhold.append(el("p", {class: "notat", text: "Opprinnelig vurdering mangler for " + fmt(ukjent.antall) + " av disse. De holdes utenfor sammenligningen."}));
+      if (type === "momentum" && (h === "1d" || h === "3m")) innhold.append(el("p", {class: "under", text: "Her følger vi valgene fra femdagersmodellen."}));
+      const kjente = liste.filter(r => r.gruppe !== "ukjent");
+      if (!kjente.length) return;
+      const kolonner = [
+        {navn: "Gruppe", vis: r => gruppe[r.gruppe]},
+        {navn: "Målt / totalt", t: 1, vis: r => fmt(r.malt) + " / " + fmt(r.antall)},
+        {navn: "I pluss", t: 1, vis: r => andel(r.treff)},
+        {navn: "Snitt netto", t: 1, vis: r => pst(r.netto), kl: r => klasse(r.netto)},
+        {navn: "Mot børsen", t: 1, vis: r => fmt(r.sammenlignet)},
+        {navn: "Slo børsen", t: 1, vis: r => andel(r.slo_bors)},
+        {navn: "Meravkastning", t: 1, vis: r => pst(r.mer), kl: r => klasse(r.mer)}];
+      if (u && h === "12m") kolonner.push(
+        {navn: "Anslag målt", t: 1, vis: r => fmt(r.utbytter)},
+        {navn: "Utbytte mot anslag", t: 1, vis: r => pst(r.utbytteavvik)});
+      if (!u && kjente.some(r => r.avvik != null)) kolonner.push(
+        {navn: "Forventet mer", t: 1, vis: r => pst(r.forventet)},
+        {navn: "Faktisk mer", t: 1, vis: r => pst(r.faktisk)},
+        {navn: "Snittfeil i prosentpoeng", t: 1, vis: r => r.avvik == null ? "–" : fmt(r.avvik * 100, 2)});
+      innhold.append(tabell(kolonner, kjente));
+      if (!kjente.some(r => r.malt)) innhold.append(el("p", {class: "under", text: "Ingen ferdige avkastningstall ennå. Streken betyr at resultatet er ukjent."}));
+      if (u && h === "12m") innhold.append(el("p", {class: "under", text: "Utbytte mot anslag viser hvor mye registrert utbytte per aksje avvek fra det opprinnelige årsanslaget i snitt."}));
+    }
+    valg.addEventListener("change", tegn);
+    tegn();
+    const penger = (r, v) => v == null ? "–" : kr(v) + " " + (r.valuta || "");
+    s.append(el("details", {}, el("summary", {text: "Siste vurderinger · " + periode(standard)}),
+      tabell([
+        {navn: "Dato", vis: r => dato(r.tidspunkt)}, {navn: "Aksje", vis: r => r.yahoo},
+        {navn: "Gruppe", vis: r => gruppe[r.gruppe]},
+        {navn: u ? "Årsanslag" : "Forventet mer", t: 1, vis: r => u ? penger(r, r.prognose) : pst(r.prognose)},
+        ...(u ? [{navn: "Registrert utbytte", t: 1, vis: r => penger(r, r.utbytte)}] : []),
+        {navn: "Status", vis: r => r.status}, {navn: "Netto", t: 1, vis: r => pst(r.netto)},
+        {navn: "Meravkastning", t: 1, vis: r => pst(r.mer)}, {navn: "Årsak", vis: r => r.grunn || "–"}
+      ], L.siste[o.type])));
+  }
+  s.append(el("h3", {text: "Slik måler vi"}),
+    el("p", {class: "under", text: "Alle aksjer følges fra neste børsåpning etter vurderingsdagen til sluttkurs ved periodens utløp, uten kjøpsgrense eller stopp. Netto inkluderer registrert utbytte og anslåtte handelskostnader i lokal valuta, før skatt. Meravkastning måles mot den lokale børsindeksen med anslått utbyttetillegg for prisindekser."}),
+    el("p", {class: "under", text: "Én dato kan gi mange vurderinger som påvirkes av samme markedsbevegelse. Se flere perioder før du trekker konklusjoner. Loggen endrer ingen kjøpsregler."}));
+}
+
 function utbytteFane() {
   const s = document.getElementById("utbytte"), U = D.utbytte;
   s.replaceChildren();
@@ -1230,7 +1307,7 @@ async function start() {
     return;
   }
   document.getElementById("generert").textContent = "Oppdatert " + D.generert.replace("T", " ").slice(0, 16);
-  utvalgFane(); kandidaterFane(); aksjescoreFane(); utbytteFane(); simuleringFane(); oversikt(); hjerneFane(); handlerFane(); backtestFane(); nyheterFane(); driftFane();
+  utvalgFane(); kandidaterFane(); aksjescoreFane(); utbytteFane(); simuleringFane(); oversikt(); hjerneFane(); handlerFane(); backtestFane(); nyheterFane(); driftFane(); laeringFane();
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("sw.js").catch(() => {});
     const knapp = document.getElementById("varselknapp");

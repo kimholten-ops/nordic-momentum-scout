@@ -13,6 +13,7 @@ from datetime import datetime
 from pathlib import Path
 
 from src import ask, db, innside_backtest
+from src.hjerne import laering
 from src.config import ASK_FOKUS, ASK_MHF, INDEKSER, ROOT, TZ, env
 from src.innside.kjor import EKSTRAKSJON_VERSJON
 from src.innside.signal import SIGNAL_VERSJON, TERSKEL, VINDU_DAGER
@@ -169,6 +170,7 @@ def bygg(con) -> dict:
         "kurser": kurser,
         "panel": panel,
         "utbytte": _utbytte(con),
+        "laering": laering.sammendrag(con),
         "ask": {"fokus": ASK_FOKUS, "mhf": ASK_MHF},
     }
 

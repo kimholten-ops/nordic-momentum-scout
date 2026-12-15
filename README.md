@@ -231,6 +231,47 @@ har data) klassifiserte nyheter — og simulerer handler med det den har lært.
 Kjøres i «Kurser og rapport» (kveld) og «Poll nyheter». Alt kan overstyres
 med repo-variabler med samme navn som i `src/config.py`.
 
+## Læring
+
+Fanen viser hva som skjedde etter at systemet vurderte en aksje. Den endrer
+ingen anbefalinger og utfører ingen ordre. Delene kan omfatte samme hendelse
+og skal leses hver for seg.
+
+- **Momentum · Utvalg** lagrer første observerte plassering, vurdering og
+  egenskaper for hver aktuell hendelse per aksje. Filtrerte aksjer står for
+  seg. Periodene er 1, 5 og 20 børsdager og 3 måneder.
+- **Momentum · papirstrategier** lagrer første forslag fra hver modell ved
+  første observasjon av hendelsen. Modellen kan avstå selv om Utvalg viser
+  kjøp, blant annet på grunn av ledige plasser. Periodene er 5, 20 og 50
+  børsdager. Femdagersvalgene følges også etter 1 børsdag og 3 måneder.
+  Den separate signalloggen følger fortsatt kjøpsgrenser, stopp og oppgraderinger.
+- **Utbytte** lagrer alle vurderte aksjer ved endelig månedsvalg eller «avvent»,
+  inkludert kurs, tilgjengelig årsanslag, plassering og utelatelsesgrunn.
+  Målinger skjer etter 20 og 50 børsdager og 3, 6, 12 og 24 måneder.
+  Etter 12 måneder sammenlignes summen av registrerte bruttoutbytter per
+  aksje med det opprinnelige årsanslaget. Årsanslag som mangler utelates.
+
+Alle gruppene bruker samme hypotetiske kjøp ved åpning første børsdag etter
+vurderingsdatoen. Sluttkurs tas N børsdager etter inngang eller første børsdag
+på eller etter månedsdagen. Utbytte på eksdato etter inngang til og med
+sluttdagen teller med. Vi trekker fra anslått kurtasje og kurstap ved kjøp og
+salg. Kostnadene følger modellens beløp eller sparebudsjettet, med
+`POSISJON_KR` som sammenligningsbeløp når beløpet mangler eller er null.
+Resultatet er i lokal valuta før skatt, uten valutaeffekt. Referansen er
+lokal børsindeks med samme utbyttetillegg som i Hjernen. «I pluss» betyr
+positiv nettoavkastning. «Slo børsen» betyr positiv meravkastning. Mangler
+indeksen, teller aksjen bare i den første målingen. Prognosefeil for momentum
+er gjennomsnittlig absolutt avvik i prosentpoeng for par med kjent utfall.
+
+`laering_valg` bevarer originalen i SQLite. `laering_maal` fylles når
+sluttkursene foreligger. Ferdige målinger låses. Manglende data prøves igjen.
+«Poll nyheter» og «Kurser og rapport» følger opp automatisk. For import fra
+eksisterende database kan man kjøre `python -m src.hjerne.laering` eller
+GitHub-jobben «Læringslogg». Importen sender ingen varsler. Den bruker siste
+lagrede Utvalg, første forslag i signalloggen og samtidige månedsdata.
+Ukjente historiske valg holdes utenfor sammenligningen. Databasen er offentlig
+og må bare inneholde modellens data.
+
 ## Varsler på telefonen
 
 **Telegram** (anbefalt, enklest):
