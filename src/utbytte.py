@@ -5,7 +5,7 @@ Regelen, bestemt før tilbaketesten:
 1. Kandidater: aksjer som kan ligge på aksjesparekonto (src/ask.py), med
    minst 5 millioner kroner i snittlig dagsomsetning (så kursforskjellen
    mellom kjøp og salg er liten) og utbytte i hvert av de fem siste årene.
-   Siste års utbytte må være minst halvparten av de to årene før (ikke kuttet),
+   Siste års utbytte må være minst halvparten av det høyeste av de to årene før,
    og beløpet må være noenlunde jevnt (variasjonskoeffisient over de fem
    årene, høyst 0,75), så ekstraordinære utbytter ikke ser ut som høy direkteavkastning.
    Lagt til etter første test, da Aker Solutions toppet listen på et engangsutbytte.
@@ -16,9 +16,9 @@ Regelen, bestemt før tilbaketesten:
 4. Prising: dagens normale direkteavkastning delt på aksjens egen median de
    siste fem årene. Over 1 = billigere enn vanlig for denne aksjen.
 5. Poeng = direkteavkastning × relativ prising (begrenset til 0,5–1,5).
-6. Hver måned kjøpes én aksje (kurtasjen er fast per handel): den med høyest
-   poeng som ikke allerede er over 1/12 av porteføljen, i en sektor under 25 %.
-   Utbytte som kommer inn, legges til neste kjøp. Ingenting selges.
+6. Tilbaketesten bruker historiske data ved månedsskiftet. I drift vurderer
+   utbytte_vindu også indikert årsutbytte og ferske kurser den 15.–17.
+   Bare modellporteføljen oppdateres. Ingenting selges.
 
 Data: hele historikken fra Yahoo (sluttkurs per måned, snittomsetning og alle
 utbytter), lagret i maanedsdata/utbytte_hist. Kildeskatt på utbytte fra
@@ -28,12 +28,11 @@ tilbake for å komme ned dit), norsk utbytte uten skatt.
 from __future__ import annotations
 
 import json
-import math
 import statistics as st
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
-from src import ask, marked
+from src import ask, marked, utbytte_anslag
 from src.config import KURTASJE_KR, SLIPPAGE_ETTER_OMSETNING, TZ, env
 
 BELOP = float(env("UTBYTTE_BELOP", "3000"))
@@ -74,6 +73,12 @@ CREATE TABLE IF NOT EXISTS utbytte_kjop (
     PRIMARY KEY (dato, yahoo)
 );
 CREATE TABLE IF NOT EXISTS utbytte_status (id INTEGER PRIMARY KEY CHECK (id = 1), data TEXT NOT NULL, oppdatert TEXT);
+CREATE TABLE IF NOT EXISTS utbytte_vurdering (
+    maaned TEXT NOT NULL, type TEXT NOT NULL, data TEXT NOT NULL, varslet TEXT,
+    PRIMARY KEY (maaned, type)
+);
+CREATE TABLE IF NOT EXISTS utbytte_innskudd (maaned TEXT PRIMARY KEY, belop REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS utbytte_forsok (maaned TEXT PRIMARY KEY, sist TEXT NOT NULL);
 """
 FX_SYM = {"EURNOK": "EURNOK=X", "USDNOK": "USDNOK=X", "USDSEK": "USDSEK=X", "EURDKK": "EURDKK=X"}
 REFERANSER = {"OSEBX.OL": "Oslo Børs (OSEBX, indeksfond)", "URTH": "Verden (MSCI World, indeksfond)"}
@@ -81,9 +86,11 @@ REFERANSER = {"OSEBX.OL": "Oslo Børs (OSEBX, indeksfond)", "URTH": "Verden (MSC
 
 # ---------------------------------------------------------------- henting
 
-def _symboler(con) -> list[str]:
+def _symboler(con, dato=None) -> list[str]:
     status = ask.beregn(con)
-    fersk = {r[0] for r in con.execute("SELECT yahoo FROM kurser WHERE dato >= date('now', '-14 days') GROUP BY yahoo")}
+    dato = dato or datetime.now(TZ).date().isoformat()
+    fersk = {r[0] for r in con.execute(
+        "SELECT DISTINCT yahoo FROM kurser WHERE dato BETWEEN date(?, '-14 days') AND ?", (dato, dato))}
     return sorted({r[1] for r in con.execute("SELECT slug, yahoo FROM selskaper WHERE aktiv = 1 AND yahoo LIKE '%.%'")
                    if status.get(r[0], (None,))[0] == ask.JA and r[1] in fersk})
 
@@ -369,10 +376,11 @@ def irr(kurve: list[dict], felt: str, belop: float = BELOP) -> float | None:
 
 # ---------------------------------------------------------------- daglig kjøring
 
-def _siste_kurser(con) -> dict[str, tuple[str, float]]:
+def _siste_kurser(con, dato: str | None = None) -> dict[str, tuple[str, float]]:
     return {y: (dd, c) for y, dd, c in con.execute(
         "SELECT k.yahoo, k.dato, k.close FROM kurser k JOIN (SELECT yahoo, MAX(dato) AS d FROM kurser "
-        "WHERE close IS NOT NULL GROUP BY yahoo) s ON s.yahoo = k.yahoo AND s.d = k.dato")}
+        "WHERE close > 0 AND dato <= ? GROUP BY yahoo) s ON s.yahoo = k.yahoo AND s.d = k.dato",
+        (dato or datetime.now(TZ).date().isoformat(),)) if utbytte_anslag.positiv(c)}
 
 
 def _trenger_henting(con, na: datetime) -> bool:
@@ -380,18 +388,20 @@ def _trenger_henting(con, na: datetime) -> bool:
     return not r or r < _maaned(na.strftime("%Y-%m"), -1)
 
 
-def kandidater_naa(con, d: Data, na: datetime) -> list[dict]:
+def kandidater_naa(con, d: Data, na: datetime, siste=None) -> list[dict]:
     m = na.strftime("%Y-%m")
-    siste = _siste_kurser(con)
+    if siste is None:
+        siste = _siste_kurser(con, na.date().isoformat())
     panel = {y: t for y, t in con.execute("SELECT yahoo, tidel FROM panel_score")} if con.execute(
         "SELECT name FROM sqlite_master WHERE name = 'panel_score'").fetchone() else {}
     ut = []
-    for y in _symboler(con):
+    for y in _symboler(con, na.date().isoformat()):
         if y not in d.kurs:
             continue
-        v = vurder(d, y, m, kurs=(siste.get(y) or (None, None))[1])
+        dato, kurs = siste.get(y, (None, None))
+        v = vurder(d, y, m, kurs=kurs or 0.0)
         if v:
-            v["kurs"] = (siste.get(y) or (None, None))[1]
+            v.update(kurs=kurs, kursdato=dato, valuta=utbytte_anslag.valuta(y))
             v["tidel"] = panel.get(y)
             ut.append(v)
     return sorted(ut, key=lambda v: (bool(v["utelatt"]), -(v["poeng"] or 0)))
@@ -413,7 +423,7 @@ def _modellportefolje(con, d: Data, na: datetime) -> tuple[Portefolje, list[dict
     for r in rader:
         skatt = KILDESKATT.get(marked.suffiks(r["yahoo"]) or "", 0.15)
         for (y, dd), b in utb.items():
-            if y == r["yahoo"] and dd > r["dato"]:
+            if y == r["yahoo"] and r["dato"] < dd <= i_dag:
                 netto = r["antall"] * b * nok_kurs(d, y, m) * (1 - skatt)
                 betalt = (date.fromisoformat(dd) + timedelta(days=UTBETALING_DAGER)).isoformat()
                 if betalt <= i_dag:
@@ -437,61 +447,38 @@ def _kontanter(rader: list[dict], utbytte: float, til: str) -> float:
     return max(0.0, _innskudd(rader, til) + utbytte - sum(r["belop"] for r in rader))
 
 
-def kjor(con, na: datetime | None = None, varsle: bool = True) -> dict:
-    from src.notify import esc, send
+def kjor(con, na: datetime | None = None, varsle: bool = True, hurtig: bool = False) -> dict:
+    from src import utbytte_vindu as vindu
 
     na = na or datetime.now(TZ)
+    na = na.astimezone(TZ) if na.tzinfo else na.replace(tzinfo=TZ)
     con.executescript(SKJEMA)
+    m = na.strftime("%Y-%m")
+    if hurtig:
+        if not vindu.i_vindu(na):
+            return {"status": "utenfor sparevinduet"}
+        lagret = vindu.les(con, m)
+        if lagret and lagret["type"] in ("valg", "avvent"):
+            return {"status": "allerede vurdert", "varslet": varsle and vindu.varsle(con, na, lagret)}
     hentet = hent(con) if _trenger_henting(con, na) else None
     d = last(con)
-    m = na.strftime("%Y-%m")
-    kand = kandidater_naa(con, d, na)
+    siste, tider = vindu.kurser(con, na)
+    kand = kandidater_naa(con, d, na, siste)
     p, rader = _modellportefolje(con, d, na)
-    # Kontantkonto: alle månedsinnskudd siden første kjøp + utbytte − kjøp (inkl. kurtasje).
-    # Restbeløp og måneder uten kjøp blir stående og brukes på neste kjøp.
-    kontanter = _kontanter(rader, p.utbytte_mottatt, _maaned(m, -1))
-    forslag = velg(kand, p, d, _maaned(m, -1), belop=BELOP + kontanter)
-    siste = _siste_kurser(con)
-
-    # Månedens kjøp: første kjøring en børsdag i måneden (det finnes kurser fra i dag,
-    # og forslagets kurs er høyst en uke gammel).
-    sendt = None
-    har_kjopt = any(r["dato"][:7] == m for r in rader)
-    i_dag = na.date().isoformat()
-    bors_i_dag = any(dd == i_dag for dd, _ in siste.values())
-    uke_siden = (na.date() - timedelta(days=7)).isoformat()
-    fersk = bool(forslag) and (siste.get(forslag["yahoo"]) or ("",))[0] >= uke_siden
-    if forslag and not har_kjopt and forslag.get("kurs") and bors_i_dag and fersk:
-        kr = nok_kurs(d, forslag["yahoo"], _maaned(m, -1))
-        belop = min(BELOP + kontanter, forslag.get("belop") or BELOP + kontanter)
-        antall = math.floor((belop - KURTASJE_KR) / (forslag["kurs"] * kr))
-        if antall >= 1:
-            kost = antall * forslag["kurs"] * kr + KURTASJE_KR
-            con.execute("INSERT OR REPLACE INTO utbytte_kjop VALUES (?,?,?,?,?,?)",
-                        (na.date().isoformat(), forslag["yahoo"], antall, forslag["kurs"], kost, "forslag"))
-            con.commit()
-            p, rader = _modellportefolje(con, d, na)
-            sendt = {"yahoo": forslag["yahoo"], "antall": antall, "kost": kost}
-            if varsle:
-                valuta = marked.VALUTA_ETTER_SUFFIKS.get(marked.suffiks(forslag["yahoo"]) or "", "NOK")
-                billig = (forslag["rel"] - 1) * 100
-                tall = lambda x, d=1: f"{x:,.{d}f}".replace(",", " ").replace(".", ",")  # noqa: E731
-                tekst = (f"💰 <b>Månedens utbyttekjøp: {esc(forslag['navn'])}</b> ({esc(forslag['yahoo'].split('.')[0])})\n"
-                         f"Kjøp {antall} aksjer à ca. {tall(forslag['kurs'], 2)} {valuta} ≈ {tall(kost, 0)} kr "
-                         f"inkl. kurtasje.\n"
-                         f"Normal direkteavkastning {tall(forslag['yield'] * 100)} %"
-                         + (f", {tall(billig, 0)} % høyere enn vanlig for denne aksjen de siste fem årene."
-                            if billig >= 1 else ", omtrent som vanlig for denne aksjen.")
-                         + " Utbytte alle de fem siste årene.\n"
-                         "<i>Modellporteføljen regner med at du kjøper. Se fanen Utbytte i appen.</i>")
-                send(tekst, push=False, tittel=f"Utbyttekjøp: {forslag['navn']}")
+    innskutt = vindu.innskudd(con, na, rader)
+    kontanter = max(0, innskutt + p.utbytte_mottatt - sum(r["belop"] for r in rader))
+    rapport = vindu.vurder(con, na, d, kand, siste, tider, p, rader, kontanter)
+    p, rader = _modellportefolje(con, d, na)
+    forslag = next(iter(rapport["alternativer"]), None) if rapport else None
 
     # Tilbaketest (regnes på nytt én gang i måneden).
     gml = con.execute("SELECT data FROM utbytte_status WHERE id = 1").fetchone()
     gml = json.loads(gml[0]) if gml else {}
     gt = gml.get("tilbaketest") or {}
     test = gt if gt.get("til") == _maaned(m, -1) and gt.get("v") == TILBAKETEST_V else None
-    if test is None and d.kurs.get("OSEBX.OL"):
+    if test is None and hurtig:
+        test = gt or None
+    if test is None and not hurtig and d.kurs.get("OSEBX.OL"):
         fra = "2013-04"
         r = tilbaketest(d, fra, _maaned(m, -1))
         tilf = [irr(tilbaketest(d, fra, _maaned(m, -1), modus="tilfeldig", frø=s)["kurve"], "verdi") for s in range(10)]
@@ -506,17 +493,14 @@ def kjor(con, na: datetime | None = None, varsle: bool = True) -> dict:
                 "utbytte_mottatt": r["utbytte_mottatt"]}
 
     aksjer = sum(a * ((siste.get(y) or (None, 0))[1] or 0) * nok_kurs(d, y, m) for y, a in p.antall.items())
-    til = m if any(r["dato"][:7] == m for r in rader) else _maaned(m, -1)
-    kontanter = _kontanter(rader, p.utbytte_mottatt, til)
+    kontanter = max(0, innskutt + p.utbytte_mottatt - sum(r["belop"] for r in rader))
     denne = next((r for r in reversed(rader) if r["dato"][:7] == m), None)
     status = {
         "oppdatert": na.isoformat(timespec="seconds"), "belop": BELOP, "kurtasje": KURTASJE_KR,
-        "forslag": forslag and {k: forslag[k] for k in ("yahoo", "navn", "sektor", "yield", "rel", "aar", "kurs", "tidel")},
-        # Registrert kjøp denne måneden (fra kjøpsloggen); da er «forslag» bare neste kandidat.
+        "forslag": forslag, "vurdering": rapport,
         "maanedens_kjop": denne and {**denne, "navn": d.navn.get(denne["yahoo"], denne["yahoo"])},
-        "kandidater": [{k: v[k] for k in ("yahoo", "navn", "sektor", "yield", "rel", "poeng", "aar", "kurs", "tidel",
-                                           "omsetning", "utelatt")} for v in kand],
-        "portefolje": {"innskutt": _innskudd(rader, til), "aksjer": aksjer, "kontanter": kontanter,
+        "kandidater": sorted(kand, key=lambda k: (bool(k["utelatt"]), -(k["poeng"] or 0))),
+        "portefolje": {"innskutt": innskutt, "aksjer": aksjer, "kontanter": kontanter,
                        "opptjent": sum(b for _, b in p.opptjent),
                        "verdi": aksjer + kontanter + sum(b for _, b in p.opptjent), "utbytte": p.utbytte_mottatt,
                        "kjop": rader,
@@ -528,7 +512,8 @@ def kjor(con, na: datetime | None = None, varsle: bool = True) -> dict:
     con.execute("INSERT OR REPLACE INTO utbytte_status (id, data, oppdatert) VALUES (1, ?, ?)",
                 (json.dumps(status, ensure_ascii=False, default=float), na.isoformat(timespec="seconds")))
     con.commit()
-    return {"hentet": hentet, "kandidater": sum(1 for v in kand if not v["utelatt"]), "kjøpt": sendt,
+    sendt = varsle and vindu.varsle(con, na, rapport)
+    return {"hentet": hentet, "kandidater": sum(1 for v in kand if not v["utelatt"]), "varslet": sendt,
             "forslag": forslag and forslag["navn"]}
 
 
@@ -538,4 +523,4 @@ if __name__ == "__main__":
     from src import db
 
     with db.session() as con:
-        print(kjor(con, varsle="--ikke-varsle" not in sys.argv))
+        print(kjor(con, varsle="--ikke-varsle" not in sys.argv, hurtig="--sparevindu" in sys.argv))
