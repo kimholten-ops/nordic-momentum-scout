@@ -6,13 +6,50 @@ systemet foreslår, du bestemmer.
 Kjører gratis på GitHub Actions med SQLite som database. Ingen server, ingen
 abonnement, ingen Vercel eller Supabase.
 
-## Status: fase 1 — innsamling + klassifisering
+## Utbyttesparing den 15.–17.
+
+[Utbytte i appen](https://kimholten-ops.github.io/nordic-momentum-scout/#utbytte)
+viser månedens førstevalg og opptil to alternativer. Fra kl. 10 norsk tid
+den 15. brukes dagens siste tilgjengelige kurs fra intradagjobben (høyst
+75 minutter gammel) eller dagens ferdige sluttkurs. Kursene kan være forsinket.
+Ved stengt børs kan en foreløpig liste bruke siste sluttkurs inntil fire dager
+tilbake. Bare en kurs fra samme dag kan utløse et simulert kjøp. Ved manglende
+grunnlag forsøker vi igjen til og med den 17. Ubrukt saldo videreføres.
+
+Kandidater må passere ASK-filteret, omsette for minst 5 millioner kr per dag
+i snitt forrige måned og ha utbytte i fem tolvmånedersperioder ved månedsskiftet.
+Siste beløp må være minst halvparten av beste av de to foregående. Maksimal
+variasjonskoeffisient er normalt 0,75. Femårsmedianen krever 36 observasjoner.
+
+Vi henter indikert årsutbytte fra Yahoo Finance (`dividendRate`) i kursens
+valuta. Et anslag kan bygge på siste utbetaling og er ingen garanti for neste
+års utbytte. Mangler anslaget, faller aksjen ut. Både anslag og treårsmedian
+delt på kurs må ligge mellom 3 og 12 %. Laveste av de to avkastningene
+ganges med dens forhold til historisk median, begrenset til 0,5–1,5.
+Tilbaketesten viser den eldre regelen med historisk utbytte ved månedsskiftet.
+Den måler ikke resultatene av denne nye regelen.
+
+Én modellhandel per måned med hele aksjer, 3 000 kr i nytt innskudd
+(`UTBYTTE_BELOP`), restsaldo, beregnet utbetalt utbytte og 29 kr kurtasje
+som standard. Utenlandske beløp omregnes med Yahoo-kurs uten valutapåslag.
+Beholdningsgrensene er 1/12 per aksje og 25 % per sektor, målt før kjøpet
+under oppbygging og etter kjøpet fra 12 beholdninger. Ingen megler er tilkoblet.
+
+Nyhetsjobben, kveldsjobben og reservejobben «Utbyttesparing» deler
+databaselås i GitHub Actions. Reservejobben er planlagt alle tre dagene
+kl. 09.23 og 19.23 UTC. Telegram får en foreløpig melding ved behov og
+ett endelig valg eller beskjed om å avvente. Ved leveringsfeil forsøkes
+meldingen igjen i sparevinduet. En ny kjøring endrer ikke et lagret valg.
+Test uten varsling på en **kopi** av databasen med `MOMENTUM_DB` satt
+til kopien og `python -m src.utbytte --sparevindu --ikke-varsle`.
+
+## Nyhetsinnsamling og klassifisering
 
 Repoet henter pressemeldinger fra MFN hvert 10. minutt i børstid, lagrer dem
 sammen med daglige kurser (fase 0), dedupliserer dem til hendelser og
 klassifiserer det som ikke er åpenbar rutine med Claude Haiku (fase 1).
 
-Fortsatt **ingen signaler, ingen inn-/utpriser, ingen varsler om handler**.
+Alle handler i modellen er simuleringer.
 Det er meningen — kategorien og begrunnelsen modellen gir er råstoff for
 backtesten i fase 2, ikke et kjøpsråd. Uten reelle data derfra har du
 ingenting å teste ideen mot.

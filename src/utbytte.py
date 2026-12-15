@@ -467,7 +467,8 @@ def kjor(con, na: datetime | None = None, varsle: bool = True, hurtig: bool = Fa
     p, rader = _modellportefolje(con, d, na)
     innskutt = vindu.innskudd(con, na, rader)
     kontanter = max(0, innskutt + p.utbytte_mottatt - sum(r["belop"] for r in rader))
-    rapport = vindu.vurder(con, na, d, kand, siste, tider, p, rader, kontanter)
+    utvalg = [{**k, "utelatt": list(k["utelatt"])} for k in kand]
+    rapport = vindu.vurder(con, na, d, utvalg, siste, tider, p, rader, kontanter)
     p, rader = _modellportefolje(con, d, na)
     forslag = next(iter(rapport["alternativer"]), None) if rapport else None
 
@@ -498,7 +499,8 @@ def kjor(con, na: datetime | None = None, varsle: bool = True, hurtig: bool = Fa
     status = {
         "oppdatert": na.isoformat(timespec="seconds"), "belop": BELOP, "kurtasje": KURTASJE_KR,
         "forslag": forslag, "vurdering": rapport,
-        "maanedens_kjop": denne and {**denne, "navn": d.navn.get(denne["yahoo"], denne["yahoo"])},
+        "maanedens_kjop": denne and {**denne, "navn": d.navn.get(denne["yahoo"], denne["yahoo"]),
+                                     "valuta": utbytte_anslag.valuta(denne["yahoo"])},
         "kandidater": sorted(kand, key=lambda k: (bool(k["utelatt"]), -(k["poeng"] or 0))),
         "portefolje": {"innskutt": innskutt, "aksjer": aksjer, "kontanter": kontanter,
                        "opptjent": sum(b for _, b in p.opptjent),
@@ -523,4 +525,8 @@ if __name__ == "__main__":
     from src import db
 
     with db.session() as con:
+        start = con.total_changes
         print(kjor(con, varsle="--ikke-varsle" not in sys.argv, hurtig="--sparevindu" in sys.argv))
+        if env("GITHUB_OUTPUT") and con.total_changes > start:
+            with open(env("GITHUB_OUTPUT"), "a", encoding="utf-8") as ut:
+                print("endret=ja", file=ut)

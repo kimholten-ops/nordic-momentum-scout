@@ -747,23 +747,42 @@ function utbytteFane() {
   const prosent = (v, d = 1) => v == null ? "–" : tall(v * 100, d) + " %";
   const billig = (rel) => rel == null ? "–" : rel >= 1.01 ? `avkastning ${tall((rel - 1) * 100)} % over vanlig` : rel <= 0.99 ? `avkastning ${tall((1 - rel) * 100)} % under vanlig` : "som vanlig";
   s.append(el("details", {class: "forklaring"}, el("summary", {text: "Slik fungerer utbyttesparingen"}), el("ul", {},
-    el("li", {text: `Hver måned kjøpes én aksje for ${tall(U.belop)} kr (kurtasjen er ${tall(U.kurtasje)} kr per handel, så ett kjøp i måneden holder den på rundt 1 %). Utbytte regnes som utbetalt tre uker etter eksdato og legges til neste kjøp sammen med restbeløp fra tidligere måneder. Ingenting selges.`}),
-    el("li", {text: "Kandidater: aksjer du kan ha på aksjesparekonto, med god omsetning (minst 5 mill. kr om dagen), utbytte hvert av de fem siste årene, uten store kutt (siste års utbytte minst halvparten av de to foregående årene) og uten store engangsutbytter."}),
-    el("li", {text: "«Normal direkteavkastning» bruker medianen av de tre siste årenes utbytte, så et enkelt ekstraordinært utbytte ikke ser ut som en fast inntekt. Godtas mellom 3 og 12 %."}),
-    el("li", {text: "«Avkastning over vanlig» sammenligner dagens direkteavkastning med aksjens egen median de siste fem årene. Over vanlig betyr at aksjen er billig målt mot utbyttet, enten fordi kursen har falt eller fordi utbyttet har økt mer enn kursen. Månedens kjøp er den med best kombinasjon av høy avkastning og lav pris. Fra og med 12 aksjer kjøpes det aldri mer enn at aksjen holder seg under 1/12 og sektoren under 25 % av porteføljen etter kjøpet; resten blir stående til neste måned."}),
-    el("li", {text: "Tilbaketesten bruker aksjer som er på børs i dag. Selskaper som har gått konkurs eller blitt kjøpt opp, mangler, så alle tall for utbytteporteføljen er for gode. Sammenlign derfor mest med «tilfeldig blant kandidatene», som har den samme feilen."}),
-    el("li", {text: "Utbytte fra Sverige, Finland og Danmark er regnet med 15 % kildeskatt. På aksjesparekonto må du ofte be om å få tilbake det som trekkes utover dette."}))));
-
-  const mk = U.maanedens_kjop, f = U.forslag;
+    el("li", {text: `Fra den 15. vurderes én aksje for ${tall(U.belop)} kr pluss restsaldo og utbetalt utbytte. Kurtasje er ${tall(U.kurtasje)} kr. Kun simulering. Mangler dagens kurs, prøver vi igjen til og med den 17.`}),
+    el("li", {text: "ASK-filteret må gi ja. Minst 5 mill. kr i daglig snittomsetning forrige måned og utbytte i fem av fem tolvmånedersperioder. Det siste beløpet må være minst halvparten av det høyeste av de to foregående. Variasjonskoeffisienten kan være høyst 0,75."}),
+    el("li", {text: "Forventet direkteavkastning er Yahoos indikerte årsutbytte delt på aksjekursen. Normal direkteavkastning bruker treårsmedianen. Begge må være 3–12 %. Årsanslaget kan endres og er ingen garanti for utbetaling."}),
+    el("li", {text: "Månedsvalget bruker det laveste av de to prosenttallene, ganget med forholdet til aksjens egen median over fem år. Faktoren begrenses til 0,5–1,5. Den historiske listen og tilbaketesten bruker bare normal direkteavkastning."}),
+    el("li", {text: "Andre- og tredjeplassen er alternativer til førstevalget. Fra 12 beholdninger gjelder grensene 1/12 per aksje og 25 % per sektor etter kjøpet. I oppstarten sjekkes andelene før kjøpet."}),
+    el("li", {text: "Beregnet betaling er 21 dager etter eksdato. Modellen antar 15 % kildeskatt utenfor Norge. Veksling er anslått uten valutapåslag. Tilbaketesten bruker dagens selskapsutvalg ved månedsskiftet og kan overvurdere resultatet."}))));
+  const mk = U.maanedens_kjop, R = U.vurdering;
+  if (R) {
+    const tittel = R.type === "valg" ? "Månedens utbytteforslag" : R.type === "forelopig" ? "Foreløpig vurdering" : "Avvent denne måneden";
+    s.append(el("h3", {text: tittel + " · " + datoKort(R.tidspunkt.slice(0, 10))}),
+      el("div", {class: "under", text: `Yahoo Finance · ${R.med_kurs} av ${R.vurdert} kandidater med kurs · ${R.med_anslag} årsanslag · ${R.kvalifisert} innenfor grensene`}));
+    if (R.allerede_kjopt) s.append(el("p", {text: "Denne måneden er allerede registrert i modellen. Forslagene er bare til sammenligning."}));
+    if (R.type === "forelopig") s.append(el("p", {text: "Venter på ferske kurser og gyldige anslag. Ny vurdering innen den 17."}));
+    if (R.type === "avvent") s.append(el("p", {text: "Ingen bekreftet kandidat innen fristen. Ubrukt saldo følger med videre."}));
+    for (const [i, f] of R.alternativer.entries()) {
+      const v = f.valuta, pris = `${kr(f.kurs)} ${v}`;
+      const kort = el("div", {class: "ut-forslag"},
+        el("div", {class: "e", text: (i ? "Alternativ " + i : "Førstevalg") + " · " + f.sektor}),
+        el("h3", {text: f.navn + " · " + prosent(f.direkte, 2) + " forventet"}),
+        el("div", {text: `${kr(f.forventet)} ${v} i anslått årsutbytte per aksje ved kurs ${pris}`}),
+        el("div", {class: "under", text: `${datoKort(f.kursdato)} ${f.tid ? "kl. " + f.tid : "sluttkurs"} · ${f.yahoo} · forsinket kurs`}),
+        el("p", {text: `${f.antall} aksjer ≈ ${tall(f.kost)} kr med kurtasje. Anslått årsutbytte ≈ ${tall(f.brutto)} kr før skatt.`}),
+        el("div", {class: "under", text: `Siste 12 md. ${kr(f.aar[0])} ${v} · treårsmedian ${kr(f.normal)} ${v} · normal direkteavkastning ${prosent(f.yield, 2)}`}),
+        el("div", {class: "under", text: `Ved femårsmedianen på ${prosent(f.historisk, 2)} tilsvarer anslaget en kurs på ${kr(f.referansekurs)} ${v}.`}),
+        el("div", {class: "under", text: `Modellandel etter tenkt kjøp · aksje ${prosent(f.aksjeandel)} · sektor ${prosent(f.sektorandel)}`}),
+        el("a", {href: "https://finance.yahoo.com/quote/" + encodeURIComponent(f.yahoo) + "/", text: "Kurs og årsanslag hos Yahoo Finance"}));
+      s.append(kort);
+    }
+    s.append(el("p", {class: "under", text: "Utbyttene er anslag og kan bli redusert. Alternativene gjelder samme sparebeløp. Ingen ordre sendes."}));
+  } else {
+    s.append(el("p", {text: "Sparevinduet er den 15.–17. hver måned. Ingen vurdering er registrert for denne måneden ennå."}));
+  }
   if (mk) s.append(el("div", {class: "ut-forslag"},
-    el("div", {class: "e", text: `Månedens kjøp (registrert ${mk.dato.slice(8, 10)}.${mk.dato.slice(5, 7)})`}),
-    el("h3", {text: `${mk.navn} (${mk.yahoo.split(".")[0]})`}),
-    el("div", {text: `${tall(mk.antall)} aksjer à ${kr(mk.kurs)} · ${tall(mk.belop)} kr inkl. kurtasje`})));
-  if (f) s.append(el("div", {class: "ut-forslag"},
-    el("div", {class: "e", text: mk ? "Neste kandidat (rangeringen kan endre seg før neste måned)" : "Månedens kjøp"}),
-    el("h3", {text: `${f.navn} (${f.yahoo.split(".")[0]})`}),
-    el("div", {text: `Normal direkteavkastning ${prosent(f.yield)} · ${billig(f.rel)} · utbytte alle fem år · ${f.sektor}` + (f.tidel ? ` · aksjescore-tidel ${f.tidel} av 10` : "")}),
-    el("div", {class: "under", text: `Siste kurs ${kr(f.kurs)}. Utbytte per aksje siste tre år: ${(f.aar || []).slice(0, 3).map(x => tall(x, 2)).join(" · ")}`})));
+    el("div", {class: "e", text: "Registrert i modellporteføljen · " + datoKort(mk.dato)}),
+    el("h3", {text: `${mk.navn} (${mk.yahoo})`}),
+    el("div", {text: `${tall(mk.antall)} aksjer à ${kr(mk.kurs)} ${mk.valuta || ""} · ${tall(mk.belop)} kr inkl. kurtasje`})));
 
   const P = U.portefolje || {}, T = U.tilbaketest;
   s.append(el("div", {class: "kpier"},
@@ -795,11 +814,12 @@ function utbytteFane() {
   const ramme = el("div");
   const bryter = el("button", {class: "knapp", text: "Vis også utelatte"});
   bryter.addEventListener("click", () => { visAlle = !visAlle; bryter.textContent = visAlle ? "Bare kandidater" : "Vis også utelatte"; tegn(); });
-  s.append(el("div", {class: "verktoy"}, el("h3", {text: "Utbytteaksjer nå, best først"}), bryter), ramme);
+  s.append(el("div", {class: "verktoy"}, el("h3", {text: "Historisk rangering · " + datoKort(U.oppdatert.slice(0, 10))}), bryter), ramme);
   function tegn() {
     const rader = (U.kandidater || []).filter(r => visAlle || !(r.utelatt || []).length);
     ramme.replaceChildren(tabell([
       {navn: "Aksje", vis: r => el("div", {}, el("div", {class: "navn", text: r.navn}), el("div", {class: "tick", text: `${r.yahoo} · ${r.sektor}`}))},
+      {navn: "Kurs", t: 1, vis: r => `${kr(r.kurs)} ${r.valuta || ""} · ${datoKort(r.kursdato)}`},
       {navn: "Normal direkteavk.", t: 1, vis: r => prosent(r.yield)},
       {navn: "Prising", vis: r => billig(r.rel), kl: r => r.rel > 1.01 ? "pos" : r.rel < 0.99 ? "neg" : ""},
       {navn: "Utbytte siste 3 år", t: 1, vis: r => (r.aar || []).slice(0, 3).map(x => tall(x, 2)).join(" · ")},
