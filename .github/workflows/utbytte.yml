@@ -1,0 +1,47 @@
+name: Utbyttesparing
+
+on:
+  schedule:
+    # UTC. Også helg og helligdager, med en siste kontroll etter børsslutt.
+    - cron: "23 9,19 15-17 * *"
+  workflow_dispatch:
+  push:
+    branches: [claude/fase-0-news-alerts-6rwidd]
+    paths: [".github/workflows/utbytte.yml"]
+
+concurrency:
+  group: momentum-data
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  utbytte:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements-dev.txt
+      - name: Test sparevinduet uten nett eller varsler
+        run: python -m pytest -q tests/test_sparevindu.py tests/test_utbytte.py
+      - name: Hent databasen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python -m scripts.db_lagring hent
+      - name: Oppdater månedens vurdering
+        id: vurder
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          UTBYTTE_BELOP: ${{ vars.UTBYTTE_BELOP || '3000' }}
+        run: python -m src.utbytte --sparevindu
+      - name: Lagre vurdering og leveringsstatus
+        if: steps.vurder.outputs.endret == 'ja'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python -m scripts.db_lagring last-opp

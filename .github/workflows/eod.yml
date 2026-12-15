@@ -64,7 +64,7 @@ jobs:
           HJERNE_HOLD_VARSLE: ${{ vars.HJERNE_HOLD_VARSLE || '0' }}
         run: python -m src.hjerne_kjor
 
-      - name: Utbyttesparing (månedens kjøp, modellportefølje)
+      - name: Utbyttesparing og reservekjøring med sluttkurser
         continue-on-error: true
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}

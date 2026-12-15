@@ -102,6 +102,14 @@ jobs:
           python -m scripts.arbeidsko
           python -m scripts.arbeidsko last-opp
 
+      - name: Utbytteforslag etter intradagkurser den 15.–17.
+        continue-on-error: true
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          UTBYTTE_BELOP: ${{ vars.UTBYTTE_BELOP || '3000' }}
+        run: python -m src.utbytte --sparevindu
+
       - name: Lagre databasen (release «data-siste»)
         env:
           GH_TOKEN: ${{ github.token }}
