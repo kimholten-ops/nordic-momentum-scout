@@ -693,7 +693,9 @@ function aksjescoreFane() {
     el("li", {text: "Hver aksje får en score hver uke ut fra kurs, volum, rapporter, innsidere, short, utbytte og sektor. Scoren sier hvordan aksjen rangeres mot de andre i samme region (Norden eller USA) — 90 betyr «bedre enn 90 % av aksjene», ikke 90 % sjanse for gevinst."}),
     el("li", {text: "Forventet 20 d: hvordan aksjene i samme tidel faktisk gjorde det mot børsen de neste 20 handelsdagene, målt på data modellen ikke hadde sett (2024 →). Før kurtasje."}),
     el("li", {text: "Hva trekker opp/ned: egenskapene som flyttet scoren mest for akkurat denne aksjen."}),
-    el("li", {text: "Som standard vises bare aksjer du kan kjøpe på aksjesparekonto hos Nordnet: børsnoterte selskaper hjemmehørende i EØS. Selskaper registrert på Bermuda, Singapore og lignende, og aksjer på Euronext Growth og First North, er skjult. Velg «Hele Norden» eller «USA» for å se resten."}),
+    el("li", {text: D.ask && D.ask.mhf
+      ? "Som standard vises bare aksjer du kan kjøpe på aksjesparekonto hos Nordnet: selskaper hjemmehørende i EØS, notert på børs, Euronext Growth eller First North (lov på ASK fra 2027). Selskaper registrert på Bermuda, Singapore og lignende er skjult. Velg «Hele Norden» eller «USA» for å se resten."
+      : "Som standard vises bare aksjer du kan kjøpe på aksjesparekonto hos Nordnet: børsnoterte selskaper hjemmehørende i EØS. Selskaper registrert på Bermuda, Singapore og lignende, og aksjer på Euronext Growth og First North, er skjult (Growth og First North blir lov på ASK 1.1.2027). Velg «Hele Norden» eller «USA» for å se resten."}),
     el("li", {text: "Norden: modellen er best til å peke ut aksjer som bør unngås (nederste tideler). Kandidater i nederste tredjedel filtreres bort på Kandidater-siden."}),
     el("li", {text: "USA: universet er dagens 500 mest omsatte aksjer over 1 mrd. USD. Aksjer som har gått konkurs eller krympet er ikke med i historikken, så modellen kan ha lært at «kraftig falne, volatile aksjer kommer tilbake» fordi taperne mangler. Les USA-scoren med stor skepsis."}))));
   // Kvalitet per region

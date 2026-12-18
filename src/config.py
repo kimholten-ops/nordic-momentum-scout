@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -172,10 +173,13 @@ HJERNE_UTELAT = [("kurs.likviditet", "lav"), ("innside.kurs_vs_innsider", "ukjen
 # Aksjesparekonto (src/ask.py): fokus på aksjer som kan kjøpes på ASK hos
 # Nordnet. Andre aksjer (utenfor EØS, Euronext Growth/First North, USA)
 # samles fortsatt inn og brukes til læring, men varsles, papirhandles og
-# vises ikke som kandidater. ASK_MHF=1 når Growth/First North blir lov på
-# ASK (foreslått fra 1.1.2027 i statsbudsjettet).
+# vises ikke som kandidater. Aksjer på multilaterale handelsfasiliteter
+# (Euronext Growth, First North, Spotlight) er lov på ASK fra inntektsåret
+# 2027 (Lovvedtak 20 (2026–2027), vedtatt 14.12.2026): ASK_MHF slår seg
+# derfor på av seg selv 1.1.2027. Overstyr med ASK_MHF=0/1.
 ASK_FOKUS = env("ASK_FOKUS", "1") == "1"
-ASK_MHF = env("ASK_MHF", "0") == "1"
+ASK_MHF_FRA = "2027-01-01"
+ASK_MHF = env("ASK_MHF", "1" if datetime.now(TZ).date().isoformat() >= ASK_MHF_FRA else "0") == "1"
 if ASK_FOKUS:
     HJERNE_UTELAT += [("selskap.ask", "utenfor EØS")] + ([] if ASK_MHF else [("selskap.ask", "Growth/First North")])
     # Uavklart ASK-status: vises og læres av, men blir ikke kjøpsforslag før status er bekreftet.
