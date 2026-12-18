@@ -4,11 +4,12 @@ Reglene (skatteloven § 10-21, Skatteetaten og Nordnet, nov. 2026):
   1. Selskapet må være hjemmehørende i EU/EØS. Bermuda, Singapore,
      Marshalløyene, Caymanøyene, Sveits, Storbritannia, USA og Færøyene
      (står utenfor EØS) er ute.
-  2. Aksjen må være børsnotert (regulert marked): Oslo Børs, Euronext Expand
-     og Nasdaq Stockholm/Helsinki/København. Euronext Growth, First North og
-     Spotlight er multilaterale handelsfasiliteter og er foreløpig ute.
-     Statsbudsjettet for 2027 foreslår å åpne for dem fra 1.1.2027; sett
-     ASK_MHF=1 når det er vedtatt.
+  2. Aksjen må være børsnotert (regulert marked: Oslo Børs, Euronext Expand,
+     Nasdaq Stockholm/Helsinki/København) eller, fra inntektsåret 2027, tatt
+     opp til handel på en multilateral handelsfasilitet (Euronext Growth,
+     First North, Spotlight). Endringen ble vedtatt av Stortinget 14.12.2026
+     (Lovvedtak 20 (2026–2027), skatteloven § 10-21). ASK_MHF slår seg på
+     1.1.2027 (se src/config.py); EØS-kravet i punkt 1 gjelder fortsatt.
 
 Hjemland leses av ISIN-prefikset (landet som utstedte ISIN-en er nesten
 alltid selskapets hjemland). Har et selskap flere ISIN-er (gammel og ny etter
