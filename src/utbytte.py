@@ -33,7 +33,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
 from src import ask, marked, utbytte_anslag
-from src.config import KURTASJE_KR, SLIPPAGE_ETTER_OMSETNING, TZ, env
+from src.config import KURTASJE_KR, ROOT, SLIPPAGE_ETTER_OMSETNING, TZ, env
 
 BELOP = float(env("UTBYTTE_BELOP", "3000"))
 MIN_OMSETNING = 5_000_000
@@ -45,9 +45,11 @@ KILDESKATT = {".OL": 0.0, ".ST": 0.15, ".HE": 0.15, ".CO": 0.15}
 FOND_KOSTNAD_AAR = 0.002  # indeksfond, årlig forvaltningshonorar (bare OSEBX; URTH har det i kursen)
 ETTER_KJOP = True  # grensene gjelder andelen etter kjøpet (fra OPPSTART_AKSJER aksjer)
 OPPSTART_AKSJER = 12
+KUTT_GRENSE = 0.8  # siste års utbytte under 80 % av medianen: bruk siste års beløp
+MAKS_KURSFALL = 0.35  # kursfall siste år som tyder på at markedet venter lavere utbytte
 MIN_KJOP = 1000  # kr; mindre kjøp enn dette lønner seg ikke med kurtasjen
 UTBETALING_DAGER = 21  # utbytte regnes som utbetalt ca. tre uker etter eksdato
-TILBAKETEST_V = 3  # økes når tilbaketesten endres, så lagret resultat regnes på nytt
+TILBAKETEST_V = 4  # økes når tilbaketesten endres, så lagret resultat regnes på nytt
 
 SKJEMA = """
 CREATE TABLE IF NOT EXISTS maanedsdata (
@@ -208,7 +210,11 @@ def normal_yield(d: Data, yahoo: str, m: str, kurs: float | None = None) -> tupl
     til = f"{m}-01"
     p = kurs if kurs is not None else d.kurs.get(yahoo, {}).get(_maaned(m, -1))
     aar = tolvmnd(d, yahoo, til)
-    ut = (None, aar) if not p or p <= 0 else (st.median(aar[:3]) / p, aar)
+    normal = st.median(aar[:3]) if aar else 0.0
+    # Er utbyttet satt ned (siste år under 80 % av normalen), er det siste års beløp som gjelder.
+    if aar and normal and aar[0] < KUTT_GRENSE * normal:
+        normal = aar[0]
+    ut = (None, aar) if not p or p <= 0 else (normal / p, aar)
     if kurs is None:
         d._cache[(yahoo, m)] = ut
     return ut
@@ -234,6 +240,9 @@ def vurder(d: Data, yahoo: str, m: str, kurs: float | None = None) -> dict | Non
         grunner.append("direkteavkastning utenfor 3–12 %")
     if len(historikk) < 36:
         grunner.append("for kort historikk")
+    naa, aar_siden = (kurs or d.kurs.get(yahoo, {}).get(_maaned(m, -1))), d.kurs.get(yahoo, {}).get(_maaned(m, -13))
+    if naa and aar_siden and naa / aar_siden - 1 < -MAKS_KURSFALL:
+        grunner.append(f"kursen har falt {(1 - naa / aar_siden) * 100:.0f} % siste år (markedet venter trolig lavere utbytte)")
     rel = y / st.median(historikk) if y and len(historikk) >= 36 and st.median(historikk) > 0 else None
     info.update(rel=rel, poeng=(y * max(0.5, min(1.5, rel))) if y and rel else None, utelatt=grunner)
     return info
@@ -352,7 +361,7 @@ def tilbaketest(d: Data, fra: str, til: str, belop: float = BELOP, hver: int = 1
                 p.kjop.append({"maaned": m, "yahoo": k["yahoo"], "navn": k["navn"], "yield": k["yield"],
                                "rel": k["rel"], "belop": kjop})
                 p.kontanter -= kjop
-        kurve.append({"maaned": m, "innskutt": p.innskutt, "verdi": p.verdi(d, m),
+        kurve.append({"maaned": m, "innskutt": p.innskutt, "verdi": p.verdi(d, m), "utbytte": p.utbytte_mottatt,
                       **{s: ref[s] * d.kurs.get(s, {}).get(m, d.kurs.get(s, {}).get(forrige, 0)) for s in ref}})
         m, i = _maaned(m, 1), i + 1
     return {"kurve": kurve, "kjop": p.kjop, "beholdning": p.antall, "utbytte_mottatt": p.utbytte_mottatt,
@@ -443,6 +452,36 @@ def _innskudd(rader: list[dict], til: str) -> float:
     return BELOP * n
 
 
+def min_beholdning(sti=None) -> dict:
+    """Kims faktiske beholdning (andeler i %) fra universe/min_beholdning.csv."""
+    import csv
+
+    sti = sti or ROOT / "universe" / "min_beholdning.csv"
+    if not sti.exists():
+        return {}
+    linjer = sti.read_text(encoding="utf-8").splitlines()
+    dato = next((x.split(":", 1)[1].strip() for x in linjer if x.startswith("# dato:")), None)
+    rader = list(csv.DictReader(x for x in linjer if x and not x.startswith("#")))
+    aksjer = {r["yahoo"]: float(r["andel"]) / 100 for r in rader}
+    sektorer: dict[str, float] = {}
+    for r in rader:
+        sektorer[r["sektor"]] = sektorer.get(r["sektor"], 0) + float(r["andel"]) / 100
+    return {"dato": dato, "aksjer": aksjer, "sektorer": sektorer,
+            "liste": [{"yahoo": r["yahoo"], "navn": r["navn"], "sektor": r["sektor"], "andel": float(r["andel"])}
+                      for r in rader]}
+
+
+def mot_beholdning(kandidater: list[dict], mb: dict) -> None:
+    """Legger til en grunn på kandidater som ville gjort din faktiske portefølje for ensidig."""
+    if not mb:
+        return
+    for k in kandidater:
+        if mb["aksjer"].get(k["yahoo"], 0) >= MAKS_ANDEL_AKSJE:
+            k["utelatt"].append(f"du har allerede {mb['aksjer'][k['yahoo']] * 100:.0f} % i aksjen")
+        elif mb["sektorer"].get(k["sektor"], 0) >= MAKS_ANDEL_SEKTOR:
+            k["utelatt"].append(f"du har allerede {mb['sektorer'][k['sektor']] * 100:.0f} % i sektoren")
+
+
 def _kontanter(rader: list[dict], utbytte: float, til: str) -> float:
     return max(0.0, _innskudd(rader, til) + utbytte - sum(r["belop"] for r in rader))
 
@@ -464,6 +503,8 @@ def kjor(con, na: datetime | None = None, varsle: bool = True, hurtig: bool = Fa
     d = last(con)
     siste, tider = vindu.kurser(con, na)
     kand = kandidater_naa(con, d, na, siste)
+    mb = min_beholdning()
+    mot_beholdning(kand, mb)
     p, rader = _modellportefolje(con, d, na)
     innskutt = vindu.innskudd(con, na, rader)
     kontanter = max(0, innskutt + p.utbytte_mottatt - sum(r["belop"] for r in rader))
@@ -510,6 +551,8 @@ def kjor(con, na: datetime | None = None, varsle: bool = True, hurtig: bool = Fa
                                        "verdi": a * ((siste.get(y) or (None, 0))[1] or 0) * nok_kurs(d, y, m)}
                                       for y, a in sorted(p.antall.items())]},
         "tilbaketest": test,
+        "min_beholdning": mb and {"dato": mb["dato"], "liste": mb["liste"],
+                                  "sektorer": dict(sorted(mb["sektorer"].items(), key=lambda x: -x[1]))},
     }
     con.execute("INSERT OR REPLACE INTO utbytte_status (id, data, oppdatert) VALUES (1, ?, ?)",
                 (json.dumps(status, ensure_ascii=False, default=float), na.isoformat(timespec="seconds")))

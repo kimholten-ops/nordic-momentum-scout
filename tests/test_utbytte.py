@@ -83,3 +83,18 @@ def test_kontantkonto_beholder_restbelop():
     assert round(u._kontanter(rader, 0.0, "2026-12"), 2) == 19.0
     assert round(u._kontanter(rader, 50.0, "2027-01"), 2) == 3069.0
     assert u._innskudd([], "2027-01") == 0.0
+
+
+def test_min_beholdning_stenger_sektor_og_aksje(tmp_path):
+    from src import utbytte as u
+
+    f = tmp_path / "b.csv"
+    f.write_text("# dato: 2026-12-22\nyahoo,navn,sektor,andel\nENH.OL,SED,Energy,42\nAKRBP.OL,Aker BP,Energy,4\n"
+                 "PARB.OL,Pareto,Financial Services,9\n", encoding="utf-8")
+    mb = u.min_beholdning(f)
+    assert mb["dato"] == "2026-12-22" and round(mb["sektorer"]["Energy"], 2) == 0.46
+    k = [{"yahoo": "VAR.OL", "sektor": "Energy", "utelatt": []},
+         {"yahoo": "PARB.OL", "sektor": "Financial Services", "utelatt": []},
+         {"yahoo": "TEL.OL", "sektor": "Communication Services", "utelatt": []}]
+    u.mot_beholdning(k, mb)
+    assert "sektoren" in k[0]["utelatt"][0] and "aksjen" in k[1]["utelatt"][0] and not k[2]["utelatt"]
