@@ -824,6 +824,10 @@ function utbytteFane() {
   if (!U) { s.append(el("div", {class: "tom", text: "Utbyttesparingen har ikke kjørt ennå (kjøres hver kveld)."})); return; }
   const tall = (v, d = 0) => v == null ? "–" : Number(v).toLocaleString("nb-NO", {maximumFractionDigits: d, minimumFractionDigits: d});
   const prosent = (v, d = 1) => v == null ? "–" : tall(v * 100, d) + " %";
+  const kvalitet = (r) => [r.payout != null ? `utbetalt ${tall(r.payout * 100)} % av overskuddet` : null,
+    r.roe != null ? `ROE ${tall(r.roe * 100)} %` : null,
+    r.fcf_dekning != null ? `kontantstrømmen dekker utbyttet ${tall(r.fcf_dekning, 1)}×` : null,
+    r.tilbakekjop_yield ? `tilbakekjøp ${tall(r.tilbakekjop_yield * 100, 1)} %` : null].filter(Boolean).join(" · ");
   const billig = (rel) => rel == null ? "–" : rel >= 1.01 ? `avkastning ${tall((rel - 1) * 100)} % over vanlig` : rel <= 0.99 ? `avkastning ${tall((1 - rel) * 100)} % under vanlig` : "som vanlig";
   s.append(el("details", {class: "forklaring"}, el("summary", {text: "Slik fungerer utbyttesparingen"}), el("ul", {},
     el("li", {text: `Fra den 15. vurderes én aksje for ${tall(U.belop)} kr pluss restsaldo og utbetalt utbytte. Kurtasje er ${tall(U.kurtasje)} kr. Kun simulering. Mangler dagens kurs, prøver vi igjen til og med den 17.`}),
@@ -832,6 +836,7 @@ function utbytteFane() {
     el("li", {text: "Månedsvalget bruker det laveste av de to prosenttallene, ganget med forholdet til aksjens egen median over fem år. Faktoren begrenses til 0,5–1,5. Den historiske listen og tilbaketesten bruker bare normal direkteavkastning."}),
     el("li", {text: "Andre- og tredjeplassen er alternativer til førstevalget. Fra 12 beholdninger gjelder grensene 1/12 per aksje og 25 % per sektor etter kjøpet. I oppstarten sjekkes andelene før kjøpet."}),
     el("li", {text: "Utbyttefeller: er siste års utbytte under 80 % av normalen, brukes siste års beløp. Har kursen falt over 35 % siste år, tas aksjen ikke med (markedet venter trolig lavere utbytte)."}),
+    el("li", {text: "Kvalitet (Yahoo Finance, siste 12 måneder, oppdateres ukentlig): betaler selskapet ut mer enn overskuddet, og kontantstrømmen ikke dekker utbyttet, tas aksjen ikke med (for banker og finans gjelder bare overskuddet). Det samme gjelder underskudd uten kontantstrøm som dekker utbyttet. Avkastning på egenkapitalen (ROE) på 15 % eller mer løfter rangeringen 10 %, under 5 % senker den 10 %. Disse reglene bygger på forskning, men kan ikke tilbaketestes med våre data."}),
     el("li", {text: "Din faktiske beholdning (fra Nordnet) teller med: ingen forslag i en sektor der du allerede har 25 % eller mer, eller i en aksje der du har 8,3 % eller mer."}),
     el("li", {text: "Beregnet betaling er 21 dager etter eksdato. Modellen antar 15 % kildeskatt utenfor Norge. Veksling er anslått uten valutapåslag. Tilbaketesten bruker dagens selskapsutvalg ved månedsskiftet og kan overvurdere resultatet."}))));
   const MB = U.min_beholdning;
@@ -859,6 +864,7 @@ function utbytteFane() {
         el("p", {text: `${f.antall} aksjer ≈ ${tall(f.kost)} kr med kurtasje. Anslått årsutbytte ≈ ${tall(f.brutto)} kr før skatt.`}),
         el("div", {class: "under", text: `Siste 12 md. ${kr(f.aar[0])} ${v} · treårsmedian ${kr(f.normal)} ${v} · normal direkteavkastning ${prosent(f.yield, 2)}`}),
         el("div", {class: "under", text: `Ved femårsmedianen på ${prosent(f.historisk, 2)} tilsvarer anslaget en kurs på ${kr(f.referansekurs)} ${v}.`}),
+        ...(kvalitet(f) ? [el("div", {class: "under", text: "Kvalitet siste 12 md.: " + kvalitet(f)})] : []),
         el("div", {class: "under", text: `Modellandel etter tenkt kjøp · aksje ${prosent(f.aksjeandel)} · sektor ${prosent(f.sektorandel)}`}),
         el("a", {href: "https://finance.yahoo.com/quote/" + encodeURIComponent(f.yahoo) + "/", text: "Kurs og årsanslag hos Yahoo Finance"}));
       s.append(kort);
@@ -911,6 +917,8 @@ function utbytteFane() {
       {navn: "Normal direkteavk.", t: 1, vis: r => prosent(r.yield)},
       {navn: "Prising", vis: r => billig(r.rel), kl: r => r.rel > 1.01 ? "pos" : r.rel < 0.99 ? "neg" : ""},
       {navn: "Utbytte siste 3 år", t: 1, vis: r => (r.aar || []).slice(0, 3).map(x => tall(x, 2)).join(" · ")},
+      {navn: "Utbetalingsgrad", t: 1, vis: r => r.payout != null ? prosent(r.payout, 0) : "–", kl: r => r.payout > 1 ? "neg" : ""},
+      {navn: "ROE", t: 1, vis: r => r.roe != null ? prosent(r.roe, 0) : "–", kl: r => r.roe >= 0.15 ? "pos" : r.roe != null && r.roe < 0.05 ? "neg" : ""},
       {navn: "Aksjescore", t: 1, vis: r => r.tidel ? `${r.tidel}/10` : "–"},
       {navn: "Merknad", vis: r => (r.utelatt || []).join(", ") || "", kl: () => "utelatt"},
     ], rader, "Ingen aksjer oppfyller kravene akkurat nå."));

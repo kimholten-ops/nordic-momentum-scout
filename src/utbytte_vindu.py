@@ -63,7 +63,7 @@ def ranger(kandidater, anslag, fx):
         if k["utelatt"]:
             continue
         grunnlag = min(avk, k["yield"])
-        k["poeng"] = grunnlag * max(0.5, min(1.5, grunnlag / historisk))
+        k["poeng"] = grunnlag * max(0.5, min(1.5, grunnlag / historisk)) * k.get("kvalitet_faktor", 1.0)
         ut.append(k)
     return sorted(ut, key=lambda k: (-k["poeng"], k["yahoo"]))
 
