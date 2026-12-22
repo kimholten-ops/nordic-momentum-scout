@@ -234,7 +234,7 @@
 
 <script>
 "use strict";
-const FANER = [["utvalg","Utvalg"],["kandidater","Kandidater"],["aksjescore","Aksjescore"],["utbytte","Utbytte"],["laering","Læring"],["simulering","Simulering"],["oversikt","Oversikt"],["hjerne","Hjerne"],["handler","Innsidehandler"],["backtest","Backtest"],["nyheter","Nyheter"],["drift","Drift"]];
+const FANER = [["utbytte","Utbytte"],["utvalg","Utvalg"],["kandidater","Kandidater"],["aksjescore","Aksjescore"],["laering","Læring"],["simulering","Simulering"],["oversikt","Oversikt"],["hjerne","Hjerne"],["handler","Innsidehandler"],["backtest","Backtest"],["nyheter","Nyheter"],["drift","Drift"]];
 const ROLLER = {ceo:"CEO",cfo:"CFO",styreleder:"Styreleder",styremedlem:"Styremedlem",ledelse:"Ledelse",naerstaaende:"Nærstående",ukjent:"Ukjent"};
 const RETNING = {kjop:"Kjøp",salg:"Salg",tildeling:"Tildeling",annet:"Annet"};
 let D = null;
@@ -831,7 +831,16 @@ function utbytteFane() {
     el("li", {text: "Forventet direkteavkastning er Yahoos indikerte årsutbytte delt på aksjekursen. Normal direkteavkastning bruker treårsmedianen. Begge må være 3–12 %. Årsanslaget kan endres og er ingen garanti for utbetaling."}),
     el("li", {text: "Månedsvalget bruker det laveste av de to prosenttallene, ganget med forholdet til aksjens egen median over fem år. Faktoren begrenses til 0,5–1,5. Den historiske listen og tilbaketesten bruker bare normal direkteavkastning."}),
     el("li", {text: "Andre- og tredjeplassen er alternativer til førstevalget. Fra 12 beholdninger gjelder grensene 1/12 per aksje og 25 % per sektor etter kjøpet. I oppstarten sjekkes andelene før kjøpet."}),
+    el("li", {text: "Utbyttefeller: er siste års utbytte under 80 % av normalen, brukes siste års beløp. Har kursen falt over 35 % siste år, tas aksjen ikke med (markedet venter trolig lavere utbytte)."}),
+    el("li", {text: "Din faktiske beholdning (fra Nordnet) teller med: ingen forslag i en sektor der du allerede har 25 % eller mer, eller i en aksje der du har 8,3 % eller mer."}),
     el("li", {text: "Beregnet betaling er 21 dager etter eksdato. Modellen antar 15 % kildeskatt utenfor Norge. Veksling er anslått uten valutapåslag. Tilbaketesten bruker dagens selskapsutvalg ved månedsskiftet og kan overvurdere resultatet."}))));
+  const MB = U.min_beholdning;
+  if (MB) {
+    const sek = Object.entries(MB.sektorer).map(([k, v]) => `${k} ${tall(v * 100)} %`).join(" · ");
+    const sperret = Object.entries(MB.sektorer).filter(([, v]) => v >= 0.25).map(([k]) => k);
+    s.append(el("div", {class: "notat", text: `Din beholdning ${MB.dato ? "per " + datoKort(MB.dato) : ""}: ${sek}.` +
+      (sperret.length ? ` Forslagene unngår ${sperret.join(" og ")}, der du allerede har 25 % eller mer.` : "")}));
+  }
   const mk = U.maanedens_kjop, R = U.vurdering;
   if (R) {
     const tittel = R.type === "valg" ? "Månedens utbytteforslag" : R.type === "forelopig" ? "Foreløpig vurdering" : "Avvent denne måneden";
@@ -1317,7 +1326,7 @@ async function start() {
     knapp.addEventListener("click", slaaPaaVarsler);
   }
   const fra = location.hash.slice(1);
-  visFane(FANER.some(f => f[0] === fra) ? fra : "utvalg");
+  visFane(FANER.some(f => f[0] === fra) ? fra : "utbytte");
 }
 start();
 </script>

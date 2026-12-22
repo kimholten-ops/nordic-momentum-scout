@@ -1,0 +1,13 @@
+# Kims faktiske beholdning på ASK hos Nordnet, andel av kontoen i prosent.
+# Brukes av utbytteforslagene: ingen forslag i en sektor der du allerede har 25 % eller mer,
+# eller i en aksje der du har 1/12 (8,3 %) eller mer. Oppdater etter kjøp.
+# dato: 2026-12-22
+yahoo,navn,sektor,andel
+ENH.OL,SED Energy Holdings,Energy,42.37
+HACK.ST,Hacksaw,Consumer Cyclical,25.97
+KCC.OL,Klaveness Combination Carriers,Industrials,5.74
+WAWI.OL,Wallenius Wilhelmsen,Industrials,4.39
+AKRBP.OL,Aker BP,Energy,4.27
+PARB.OL,Pareto Bank,Financial Services,4.19
+UPM.HE,UPM-Kymmene,Basic Materials,4.12
+B2I.OL,B2 Impact ASA,Financial Services,4.01
