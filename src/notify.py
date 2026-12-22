@@ -117,15 +117,15 @@ def _abonnementer() -> list[dict]:
         a for a in les_abonnementer(WEBPUSH_SUBSCRIPTIONS_EKSTRA) if a not in les_abonnementer(WEBPUSH_SUBSCRIPTIONS)]
 
 
-def _webpush(tittel: str, tekst: str, url: str | None) -> int:
-    """Sender til alle lagrede abonnementer. Returnerer antall levert."""
+def _webpush(tittel: str, tekst: str, url: str | None, bare_kim: bool = False) -> int:
+    """Sender til alle lagrede abonnementer (bare Kims med bare_kim). Returnerer antall levert."""
     if not (WEBPUSH_VAPID_PRIVATE and (WEBPUSH_SUBSCRIPTIONS or WEBPUSH_SUBSCRIPTIONS_EKSTRA)):
         return 0
     from pywebpush import WebPushException, webpush
 
     payload = json.dumps({"title": tittel, "body": tekst[:300], "url": url or DASHBOARD_URL or "./"})
     levert = 0
-    for ab in _abonnementer():
+    for ab in (les_abonnementer(WEBPUSH_SUBSCRIPTIONS) if bare_kim else _abonnementer()):
         try:
             webpush(
                 subscription_info=ab,
@@ -142,14 +142,15 @@ def _webpush(tittel: str, tekst: str, url: str | None) -> int:
     return levert
 
 
-def send(tekst: str, stille: bool = False, push: bool = False, tittel: str | None = None, url: str | None = None) -> bool:
+def send(tekst: str, stille: bool = False, push: bool = False, tittel: str | None = None, url: str | None = None,
+         bare_kim: bool = False) -> bool:
     """Telegram alltid; web push i tillegg når push=True (forslag/signaler).
     Returnerer True hvis minst én kanal leverte."""
     ok = _telegram(tekst, stille)
     if push:
         ren = _ren_tekst(tekst)
         forste, _, resten = ren.partition("\n")
-        ok = (_webpush(tittel or forste, resten.strip() or forste, url) > 0) or ok
+        ok = (_webpush(tittel or forste, resten.strip() or forste, url, bare_kim) > 0) or ok
     return ok
 
 

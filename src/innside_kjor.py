@@ -9,7 +9,7 @@ from __future__ import annotations
 import argparse
 import sys
 
-from src import ask, db
+from src import ask, beholdning_varsel, db
 from src.config import ASK_FOKUS, INNSIDE_MAKS_LLM_KALL, INNSIDE_VARSLE
 from src.innside import kjor as ekstraksjon
 from src.innside import signal
@@ -32,10 +32,12 @@ def kjor(maks_llm_kall: int = INNSIDE_MAKS_LLM_KALL, varsle: bool = INNSIDE_VARS
                     con.execute("UPDATE innside_signaler SET varslet = 1 WHERE id = ?", (s["id"],))
                     varslet += 1
             con.commit()
+        # Innsidesalg i aksjer du eier (egen bryter, BEHOLDNING_VARSLE).
+        salg = beholdning_varsel.varsle(con)
         db.logg(
             con, "innside", "ok",
             f"vurdert {e['vurdert']}, regel {e['regel']}, llm {e['llm']}, trenger_llm {e['trenger_llm']}, "
-            f"feilet {e['feilet']}, nye signaler {nye}, varslet {varslet}",
+            f"feilet {e['feilet']}, nye signaler {nye}, varslet {varslet}, innsidesalg i beholdning {salg}",
         )
     return {**e, "nye_signaler": nye, "varslet": varslet}
 
