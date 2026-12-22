@@ -826,7 +826,7 @@ function utbytteFane() {
   const prosent = (v, d = 1) => v == null ? "–" : tall(v * 100, d) + " %";
   const kvalitet = (r) => [r.payout != null ? `utbetalt ${tall(r.payout * 100)} % av overskuddet` : null,
     r.roe != null ? `ROE ${tall(r.roe * 100)} %` : null,
-    r.fcf_dekning != null ? `kontantstrømmen dekker utbyttet ${tall(r.fcf_dekning, 1)}×` : null,
+    r.fcf_dekning == null ? null : r.fcf_dekning < 0 ? "negativ fri kontantstrøm siste år (store investeringer)" : `fri kontantstrøm dekker utbyttet ${tall(r.fcf_dekning, 1)}×`,
     r.tilbakekjop_yield ? `tilbakekjøp ${tall(r.tilbakekjop_yield * 100, 1)} %` : null].filter(Boolean).join(" · ");
   const billig = (rel) => rel == null ? "–" : rel >= 1.01 ? `avkastning ${tall((rel - 1) * 100)} % over vanlig` : rel <= 0.99 ? `avkastning ${tall((1 - rel) * 100)} % under vanlig` : "som vanlig";
   s.append(el("details", {class: "forklaring"}, el("summary", {text: "Slik fungerer utbyttesparingen"}), el("ul", {},
