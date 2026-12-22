@@ -61,8 +61,9 @@ def tekst(g: dict) -> str:
 
     tall = lambda v: f"{v:,.0f}".replace(",", " ")
     verdi = f" for ca. {tall(g['verdi_nok'])} kr" if g["verdi_nok"] else ""
+    andel = f"{g['andel']:.1f}".replace(".", ",")
     return (
-        f"⚠️ <b>Innsidesalg i {esc(g['navn'])}</b> (du eier {g['andel']:.1f} % av kontoen)".replace(".", ",") + f"\n"
+        f"⚠️ <b>Innsidesalg i {esc(g['navn'])}</b> (du eier {andel} % av kontoen)\n"
         f"{esc(', '.join(g['personer']))} solgte {tall(g['antall'])} aksjer{verdi}.\n"
         "Salg kan ha mange grunner (skatt, diversifisering). Følg med på neste utbyttemelding.\n"
         "Informasjon, ikke salgsråd."
