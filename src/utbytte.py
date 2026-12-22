@@ -33,6 +33,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
 from src import ask, marked, utbytte_anslag
+from src import utbytte_kvalitet as kvalitet
 from src.config import KURTASJE_KR, ROOT, SLIPPAGE_ETTER_OMSETNING, TZ, env
 
 BELOP = float(env("UTBYTTE_BELOP", "3000"))
@@ -505,6 +506,17 @@ def kjor(con, na: datetime | None = None, varsle: bool = True, hurtig: bool = Fa
     kand = kandidater_naa(con, d, na, siste)
     mb = min_beholdning()
     mot_beholdning(kand, mb)
+    # Kvalitet: utbetalingsgrad, kontantstrøm og lønnsomhet (Yahoo, fornyes ukentlig).
+    if not hurtig:
+        try:
+            kvalitet.hent(con, [k["yahoo"] for k in kand if not k["utelatt"]], na)
+        except Exception as feil:  # noqa: BLE001 — sparingen skal gå selv om Yahoo svikter
+            print(f"Kvalitetstall feilet: {type(feil).__name__}: {feil}")
+    q, fx_q = kvalitet.les(con), kvalitet.fx_til_nok(con)
+    for k in kand:
+        kvalitet.vurder(k, q.get(k["yahoo"]), fx_q)
+        if k.get("poeng"):
+            k["poeng"] *= k["kvalitet_faktor"]
     p, rader = _modellportefolje(con, d, na)
     innskutt = vindu.innskudd(con, na, rader)
     kontanter = max(0, innskutt + p.utbytte_mottatt - sum(r["belop"] for r in rader))

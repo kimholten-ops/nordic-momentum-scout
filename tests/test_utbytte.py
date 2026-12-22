@@ -98,3 +98,22 @@ def test_min_beholdning_stenger_sektor_og_aksje(tmp_path):
          {"yahoo": "TEL.OL", "sektor": "Communication Services", "utelatt": []}]
     u.mot_beholdning(k, mb)
     assert "sektoren" in k[0]["utelatt"][0] and "aksjen" in k[1]["utelatt"][0] and not k[2]["utelatt"]
+
+
+def test_kvalitet_utelater_utbytte_som_ikke_dekkes():
+    from src import utbytte_kvalitet as q
+
+    fx = {"NOK": 1.0, "USD": 10.0}
+    bank = {"sektor": "Financial Services", "utelatt": []}
+    q.vurder(bank, {"payoutRatio": 1.6, "returnOnEquity": 0.04, "freeCashflow": 9e9, "sharesOutstanding": 1e8,
+                    "dividendRate": 8, "currency": "NOK", "financialCurrency": "NOK"}, fx)
+    assert "160 %" in bank["utelatt"][0] and bank["kvalitet_faktor"] == 0.9
+    rederi = {"sektor": "Industrials", "utelatt": []}  # høy utbetaling, men kontantstrømmen dekker (USD-regnskap)
+    q.vurder(rederi, {"payoutRatio": 1.2, "returnOnEquity": 0.25, "freeCashflow": 1e9, "sharesOutstanding": 4e8,
+                      "dividendRate": 15, "currency": "NOK", "financialCurrency": "USD", "tilbakekjop": 5e7,
+                      "marketCap": 6e10}, fx)
+    assert not rederi["utelatt"] and rederi["kvalitet_faktor"] == 1.1
+    assert round(rederi["fcf_dekning"], 2) == 1.67 and round(rederi["tilbakekjop_yield"], 4) == 0.0083
+    ukjent = {"sektor": "Energy", "utelatt": []}
+    q.vurder(ukjent, None, fx)
+    assert not ukjent["utelatt"] and ukjent["kvalitet_faktor"] == 1.0
