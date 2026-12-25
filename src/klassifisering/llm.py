@@ -21,9 +21,6 @@ from src.config import (
     ANTHROPIC_TIMEOUT,
     KLASSIFISERING_LLM,
     KLASSIFISERING_MODELL,
-    OLLAMA_MODELL,
-    OLLAMA_NUM_CTX,
-    OLLAMA_URL,
 )
 from src.klassifisering.kategorier import KATEGORIER, KATEGORI_BESKRIVELSE, RETNINGER
 
@@ -72,14 +69,10 @@ def sjekk_svar(r: requests.Response) -> None:
 
 
 def _kall_ollama(prompt: str, system: str) -> str:
-    r = requests.post(
-        f"{OLLAMA_URL.rstrip('/')}/api/chat",
-        json={"model": OLLAMA_MODELL, "stream": False, "format": "json", "options": {"temperature": 0, "num_ctx": OLLAMA_NUM_CTX},
-              "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}]},
-        timeout=300,
-    )
-    r.raise_for_status()
-    return r.json().get("message", {}).get("content", "")
+    """Lokal modell på PC-en (Ollama eller llama.cpp, se src/lokal_llm.py)."""
+    from src import lokal_llm
+
+    return lokal_llm.chat(system, prompt, timeout=300)
 
 
 def tilgjengelig() -> bool:

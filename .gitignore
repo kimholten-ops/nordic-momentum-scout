@@ -15,3 +15,7 @@ data/arbeidsko.json
 data/vakt.log
 data/vakt_status.json
 data/sjekk_vakt.txt
+
+# Innstillinger for denne PC-en (LOKAL_LLM=llamacpp osv.), se README «Qwen4 lokalt»
+lokal.env
+data/llama-server.log

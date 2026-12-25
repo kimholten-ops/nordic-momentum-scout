@@ -40,7 +40,8 @@ os.environ.setdefault("INNSIDE_LLM", "ollama")
 os.environ.setdefault("KLASSIFISERING_LLM", "ollama")
 
 from src import db  # noqa: E402
-from src.config import OLLAMA_MODELL, ROOT  # noqa: E402
+from src import lokal_llm  # noqa: E402
+from src.config import ROOT  # noqa: E402
 from src.innside import llm  # noqa: E402
 from src.innside.deteksjon import STOY  # noqa: E402
 from src.klassifisering.llm import KlassifiseringsFeil  # noqa: E402
@@ -51,6 +52,8 @@ UT_KL = ROOT / "data" / "ollama" / "klassifiseringer.jsonl"
 UT_RAP = ROOT / "data" / "ollama" / "rapporter.jsonl"
 UT_TEST = ROOT / "data" / "ollama" / "modelltest.jsonl"
 UT_MED = ROOT / "data" / "ollama" / "medier.jsonl"
+UT_UR = ROOT / "data" / "ollama" / "utvidet_rapporter.jsonl"   # flere parametere (src/utvidet.py)
+UT_UN = ROOT / "data" / "ollama" / "utvidet_nyheter.jsonl"
 
 
 def ko(con) -> list[dict]:
@@ -91,14 +94,16 @@ RAPPORT_STOY = re.compile(r"invit|inbjud|kutsu|kallelse|webcast|presentasjon av|
                           r"publiseringsdato|rapportdato|publiceringsdatum|changes? (?:the )?date", re.IGNORECASE)
 
 
-def ko_rapporter(con) -> list[dict]:
-    """Rapporter (fra 2023) for selskaper med kurser som ikke er tolket, nyeste først."""
+def ko_rapporter(con, bare_utolket: bool = True) -> list[dict]:
+    """Rapporter (fra 2023) for selskaper med kurser som ikke er tolket, nyeste først.
+    bare_utolket=False: også de som allerede står i rapporttall (for utvidet tolkning)."""
     har_kurs = {r[0] for r in con.execute("SELECT DISTINCT yahoo FROM kurser")}
     rader = con.execute(
         "SELECT sh.group_id, sh.slug, sh.publisert, sh.url, sh.tittel, s.yahoo FROM selskapshendelser sh "
         "JOIN selskaper s ON s.slug = sh.slug "
         "WHERE sh.type = 'rapport' AND sh.url IS NOT NULL AND sh.publisert >= '2023-01-01' "
-        "AND sh.group_id NOT IN (SELECT group_id FROM rapporttall) ORDER BY sh.publisert DESC"
+        + ("AND sh.group_id NOT IN (SELECT group_id FROM rapporttall) " if bare_utolket else "")
+        + "ORDER BY sh.publisert DESC"
     ).fetchall()
     sett, ut = set(), []
     for r in rader:
@@ -109,17 +114,21 @@ def ko_rapporter(con) -> list[dict]:
     return ut
 
 
+def ko_rapporter_alle(con) -> list[dict]:
+    return ko_rapporter(con, bare_utolket=False)
+
+
 class OllamaNede(RuntimeError):
     pass
 
 
 def _nede(e: Exception) -> bool:
-    return "Connection" in type(e).__name__ and "11434" in str(e)
+    return lokal_llm.er_nede(e)
 
 
 def tolk_innside_rad(r: dict) -> dict:
     """Én innsidemelding -> rad til tolkninger.jsonl. Kaster OllamaNede."""
-    rad = {"url": r["url"], "modell": OLLAMA_MODELL, "tid": datetime.now().isoformat(timespec="seconds"),
+    rad = {"url": r["url"], "modell": lokal_llm.navn(), "tid": datetime.now().isoformat(timespec="seconds"),
            "versjon": INNSIDE_TOLK_VERSJON}
     try:
         tekst = mfn.hent_brodtekst(r["url"], vedlegg=True)
@@ -137,7 +146,7 @@ def tolk_nyhet_rad(r: dict) -> dict:
     """Én børsmelding -> rad til klassifiseringer.jsonl. Kaster OllamaNede."""
     from src.klassifisering import llm as kl
 
-    rad = {"url": r["url"], "modell": OLLAMA_MODELL, "tid": datetime.now().isoformat(timespec="seconds")}
+    rad = {"url": r["url"], "modell": lokal_llm.navn(), "tid": datetime.now().isoformat(timespec="seconds")}
     try:
         tekst = r.get("brodtekst") or mfn.hent_brodtekst(r["url"])
         rad["resultat"] = kl.klassifiser(r["tittel"], tekst or "", r["publisert"])
@@ -155,10 +164,41 @@ def tolk_rapport_rad(r: dict) -> dict:
     from src import rapport
 
     rad = {"group_id": r["group_id"], "url": r["url"], "slug": r["slug"], "publisert": r["publisert"],
-           "versjon": rapport.VERSJON, "modell": OLLAMA_MODELL, "tid": datetime.now().isoformat(timespec="seconds")}
+           "versjon": rapport.VERSJON, "modell": lokal_llm.navn(), "tid": datetime.now().isoformat(timespec="seconds")}
     try:
         rad["resultat"] = rapport.tolk(r["tittel"] or "", mfn.hent_brodtekst(r["url"]) or "")
     except Exception as e:  # noqa: BLE001 — nett, MFN, ugyldig svar: noter og fortsett
+        if _nede(e):
+            raise OllamaNede(str(e)) from e
+        rad["feil"] = f"{type(e).__name__}: {e}"[:300]
+    return rad
+
+
+def tolk_utvidet_rapport_rad(r: dict) -> dict:
+    """Én rapport -> rad til utvidet_rapporter.jsonl (flere parametere, src/utvidet.py). Kaster OllamaNede."""
+    from src import utvidet
+
+    rad = {"group_id": r["group_id"], "url": r["url"], "slug": r["slug"], "publisert": r["publisert"],
+           "versjon": utvidet.VERSJON, "modell": lokal_llm.navn(), "tid": datetime.now().isoformat(timespec="seconds")}
+    try:
+        rad["resultat"] = utvidet.tolk_rapport(r.get("tittel") or "", mfn.hent_brodtekst(r["url"]) or "")
+    except Exception as e:  # noqa: BLE001
+        if _nede(e):
+            raise OllamaNede(str(e)) from e
+        rad["feil"] = f"{type(e).__name__}: {e}"[:300]
+    return rad
+
+
+def tolk_utvidet_nyhet_rad(r: dict) -> dict:
+    """Én børsmelding -> rad til utvidet_nyheter.jsonl. Kaster OllamaNede."""
+    from src import utvidet
+
+    rad = {"url": r["url"], "versjon": utvidet.VERSJON, "modell": lokal_llm.navn(),
+           "tid": datetime.now().isoformat(timespec="seconds")}
+    try:
+        tekst = r.get("brodtekst") or mfn.hent_brodtekst(r["url"])
+        rad["resultat"] = utvidet.tolk_nyhet(r.get("tittel") or "", tekst or "", r.get("publisert") or "")
+    except Exception as e:  # noqa: BLE001
         if _nede(e):
             raise OllamaNede(str(e)) from e
         rad["feil"] = f"{type(e).__name__}: {e}"[:300]
@@ -169,7 +209,7 @@ def tolk_medie_rad(r: dict) -> dict:
     """Tone i én medieomtale for ett selskap -> rad til medier.jsonl. Kaster OllamaNede."""
     from src import medietone
 
-    rad = {"nokkel": r["nokkel"], "url": r["url"], "slug": r["slug"], "modell": OLLAMA_MODELL,
+    rad = {"nokkel": r["nokkel"], "url": r["url"], "slug": r["slug"], "modell": lokal_llm.navn(),
            "tid": datetime.now().isoformat(timespec="seconds")}
     try:
         rad["resultat"] = medietone.tolk(r.get("navn") or r["slug"], r["tittel"], r.get("ingress"))
@@ -194,7 +234,7 @@ def tolk_rapporter(maks: int | None, push_hver: int) -> int:
             try:
                 rad = tolk_rapport_rad(r)
             except OllamaNede:
-                print("Får ikke kontakt med Ollama på localhost:11434 — kjører «ollama serve»?")
+                print("Får ikke kontakt med den lokale modellen — kjører «ollama serve» eller llama-server?")
                 return 1
             f.write(json.dumps(rad, ensure_ascii=False) + "\n")
             f.flush()
@@ -247,7 +287,8 @@ def ferdige(fil: Path = UT, nokkel: str = "url", versjon: str | None = None) -> 
 
 GREN = "ollama-tolkninger"
 I_GREN = ("data/ollama/tolkninger.jsonl", "data/ollama/klassifiseringer.jsonl", "data/ollama/rapporter.jsonl",
-          "data/ollama/modelltest.jsonl", "data/ollama/medier.jsonl")
+          "data/ollama/modelltest.jsonl", "data/ollama/medier.jsonl",
+          "data/ollama/utvidet_rapporter.jsonl", "data/ollama/utvidet_nyheter.jsonl")
 
 
 def git(*args: str, env: dict | None = None) -> str | None:
@@ -267,7 +308,7 @@ def push(antall: int) -> None:
     env = {"GIT_INDEX_FILE": indeks}
     if git("read-tree", "--empty", env=env) is None:
         return
-    for lokal, i_gren in zip((UT, UT_KL, UT_RAP, UT_TEST, UT_MED), I_GREN, strict=True):
+    for lokal, i_gren in zip((UT, UT_KL, UT_RAP, UT_TEST, UT_MED, UT_UR, UT_UN), I_GREN, strict=True):
         if not lokal.exists():
             continue
         blob = git("hash-object", "-w", str(lokal))
@@ -295,7 +336,7 @@ def tolk_nyheter(maks: int | None, push_hver: int) -> int:
             try:
                 rad = tolk_nyhet_rad(r)
             except OllamaNede:
-                print("Får ikke kontakt med Ollama på localhost:11434 — kjører «ollama serve»?")
+                print("Får ikke kontakt med den lokale modellen — kjører «ollama serve» eller llama-server?")
                 return 1
             f.write(json.dumps(rad, ensure_ascii=False) + "\n")
             f.flush()
@@ -313,6 +354,15 @@ def tolk_nyheter(maks: int | None, push_hver: int) -> int:
 
 
 def main() -> int:
+    if lokal_llm.bruker_llamacpp() and not lokal_llm.start():
+        return 1
+    try:
+        return _main()
+    finally:
+        lokal_llm.stopp()
+
+
+def _main() -> int:
     p = argparse.ArgumentParser()
     p.add_argument("--maks", type=int, default=None)
     p.add_argument("--push-hver", type=int, default=50, help="0 = ikke push")
@@ -333,7 +383,7 @@ def main() -> int:
         sorted([r for r in kø if not r["har_kurs"]], key=lambda r: r["publisert"], reverse=True)
     if a.maks:
         kø = kø[: a.maks]
-    print(f"Modell {OLLAMA_MODELL}. {len(kø)} meldinger i kø ({len(gjort)} allerede tolket).", flush=True)
+    print(f"Modell {lokal_llm.navn()}. {len(kø)} meldinger i kø ({len(gjort)} allerede tolket).", flush=True)
 
     start, nye = time.time(), 0
     with UT.open("a", encoding="utf-8") as f:
@@ -341,7 +391,7 @@ def main() -> int:
             try:
                 rad = tolk_innside_rad(r)
             except OllamaNede:
-                print("Får ikke kontakt med Ollama på localhost:11434 — kjører «ollama serve»?")
+                print("Får ikke kontakt med den lokale modellen — kjører «ollama serve» eller llama-server?")
                 return 1
             f.write(json.dumps(rad, ensure_ascii=False) + "\n")
             f.flush()

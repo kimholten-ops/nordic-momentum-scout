@@ -33,7 +33,8 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from scripts import ollama_tolk as ot  # noqa: E402  (setter INNSIDE_LLM/KLASSIFISERING_LLM=ollama)
-from src.config import OLLAMA_MODELL, OLLAMA_URL, TZ  # noqa: E402
+from src import lokal_llm  # noqa: E402
+from src.config import OLLAMA_URL, TZ  # noqa: E402
 
 KO_URL = "https://github.com/kimholten-ops/nordic-momentum-scout/releases/download/data-siste/arbeidsko.json"
 VAKT_START, VAKT_SLUTT = "07:45", "17:45"
@@ -110,6 +111,40 @@ KOER = [  # (navn i arbeidskøen, fil, nøkkel, tolkefunksjon, kort tekst)
     ("rapporter", ot.UT_RAP, "group_id", ot.tolk_rapport_rad, "rapport"),
     ("medier", ot.UT_MED, "nokkel", ot.tolk_medie_rad, "medieomtale"),
 ]
+# Med Qwen4 (LOKAL_LLM=llamacpp) tolkes ferske rapporter og meldinger også med
+# flere parametere (src/utvidet.py), så den nye tolkningen følger med fremover.
+KOER_UTVIDET = [
+    ("rapporter", ot.UT_UR, "group_id", ot.tolk_utvidet_rapport_rad, "rapport (utvidet)"),
+    ("nyheter", ot.UT_UN, "url", ot.tolk_utvidet_nyhet_rad, "børsmelding (utvidet)"),
+]
+
+
+def koer() -> list[tuple]:
+    return KOER + (KOER_UTVIDET if lokal_llm.bruker_llamacpp() else [])
+
+
+def _versjon(fil):
+    from src import rapport, utvidet
+
+    return {ot.UT_RAP: rapport.VERSJON, ot.UT_UR: utvidet.VERSJON, ot.UT_UN: utvidet.VERSJON}.get(fil)
+
+
+def ventende(ko: dict) -> list[tuple]:
+    """(kø, elementer som ikke er tolket) for hver kø med arbeid."""
+    ut = []
+    for k in koer():
+        navn, fil, nokkel = k[0], k[1], k[2]
+        gjort = ot.ferdige_innside(fil) if navn == "innside" else ot.ferdige(fil, nokkel, versjon=_versjon(fil))
+        rest = [r for r in ko.get(navn) or [] if r[nokkel] not in gjort]
+        if rest:
+            ut.append((k, rest))
+    return ut
+
+
+def modell_klar() -> bool:
+    if lokal_llm.bruker_llamacpp():
+        return lokal_llm.start(logg=lambda t: logg(f"{_tid()} {t}"))
+    return ollama_klar()
 
 
 def _oppsummer(navn: str, rad: dict) -> str:
@@ -119,6 +154,10 @@ def _oppsummer(navn: str, rad: dict) -> str:
         h = rad.get("handler") or []
         return f"{len(h)} handler" + (" (kjøp)" if any(x.get("retning") == "kjop" for x in h) else "")
     res = rad.get("resultat") or {}
+    if "kursdriver" in res:
+        return f"kursdriver {res.get('kursdriver')}, {res.get('bindende') or '-'}"
+    if "margin_retning" in res:
+        return f"margin {res.get('margin_retning')}, utbytte {res.get('utbytte')}"
     if navn == "nyheter":
         return f"{res.get('kategori')}/{res.get('retning')}"
     if navn == "medier":
@@ -129,22 +168,16 @@ def _oppsummer(navn: str, rad: dict) -> str:
 
 def runde(ko: dict) -> int:
     """Tolker det som ikke er gjort. Returnerer antall nye svar."""
-    from src import rapport
-
     nye = 0
-    for navn, fil, nokkel, tolk, tekst in KOER:
-        gjort = (ot.ferdige_innside(fil) if navn == "innside"
-                 else ot.ferdige(fil, nokkel, versjon=rapport.VERSJON if navn == "rapporter" else None))
-        for r in ko.get(navn) or []:
-            if r[nokkel] in gjort:
-                continue
+    for (navn, fil, nokkel, tolk, tekst), rest in ventende(ko):
+        for r in rest:
             t0 = time.time()
             status(steg=f"tolker {navn}", nokkel=r[nokkel])
             rad = tolk(r)
             with fil.open("a", encoding="utf-8") as f:
                 f.write(json.dumps(rad, ensure_ascii=False) + "\n")
-            gjort.add(r[nokkel])
             nye += 1
+            lokal_llm.hold()
             hvem = r.get("selskap_slug") or r.get("slug") or ""
             logg(f"{_tid()} {tekst} {hvem[:28]:<28} {_oppsummer(navn, rad)}  ({time.time() - t0:.0f} s)")
     return nye
@@ -174,7 +207,7 @@ def main() -> int:
         return 0
     ot.UT.parent.mkdir(parents=True, exist_ok=True)
     _sikre_pakker()
-    logg(f"Vakt startet {_tid()} med {OLLAMA_MODELL}. Sjekker hvert {PAUSE_SEK // 60}. minutt til {VAKT_SLUTT}. "
+    logg(f"Vakt startet {_tid()} med {lokal_llm.navn()}. Sjekker hvert {PAUSE_SEK // 60}. minutt til {VAKT_SLUTT}. "
          "La vinduet stå (det kan minimeres).")
     heng = LOGG.open("a", encoding="utf-8")
     sist_laget = None
@@ -185,9 +218,11 @@ def main() -> int:
         runder += 1
         status(steg="henter kø", runde=runder)
         ko = hent_ko()
+        if ko and ko.get("laget") != sist_laget and not ventende(ko):
+            sist_laget = ko.get("laget")
         if ko and ko.get("laget") != sist_laget:
-            if not ollama_klar():
-                logg(f"{_tid()} Ollama er ikke tilgjengelig. Prøver igjen om litt.")
+            if not modell_klar():
+                logg(f"{_tid()} Den lokale modellen er ikke tilgjengelig. Prøver igjen om litt.")
             else:
                 try:
                     nye = runde(ko)
@@ -196,9 +231,10 @@ def main() -> int:
                         status(steg="pusher", nye=nye)
                         ot.push(nye)
                 except ot.OllamaNede:
-                    logg(f"{_tid()} Mistet kontakten med Ollama. Prøver igjen om litt.")
+                    logg(f"{_tid()} Mistet kontakten med den lokale modellen. Prøver igjen om litt.")
                 except Exception as e:  # noqa: BLE001 — vakten skal ikke dø av én feil
                     logg(f"{_tid()} Feil i runden: {type(e).__name__}: {e}")
+        lokal_llm.stopp_hvis_ledig(logg=lambda t: logg(f"{_tid()} {t}"))
         if runder % 15 == 0:
             logg(f"{_tid()} Vakten går (runde {runder}).")
         status(steg="venter", runde=runder, laget=(ko or {}).get("laget"))
@@ -206,6 +242,7 @@ def main() -> int:
             break
         time.sleep(PAUSE_SEK)
     faulthandler.cancel_dump_traceback_later()
+    lokal_llm.stopp()
     logg(f"Vakten er ferdig for i dag ({_tid()}).")
     return 0
 

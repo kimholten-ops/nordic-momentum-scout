@@ -9,8 +9,12 @@ uten å endre produksjonen:
   (walk-forward, ingen fremtidsinformasjon). Finnes fra 2024-07.
 - rapport.utsikter / rapport.omsvekst: siste kvartalsrapport (høyst 120 dager
   gammel) før hendelsen, tolket av Ollama.
+- rapport.margin / .utbytte / .kapitalrisiko / .markedsutsikter / .forbehold /
+  .engangsposter og nyhet.kursdriver / .bindende / .innsidere: flere parametere
+  fra den lokale modellen (src/utvidet.py, tabellene utvidet_rapport og
+  utvidet_nyhet). Mangler tolkningen, blir verdien «ukjent» / «ingen rapport».
 
-  python -m scripts.test_hjerne_egenskaper [--horisonter 5,50]
+  python -m scripts.test_hjerne_egenskaper [--horisonter 5,50] [--bare-utvidet]
 """
 from __future__ import annotations
 
@@ -21,13 +25,13 @@ import time
 from bisect import bisect_left
 from datetime import date
 
-from src import db, marked, rapport
+from src import db, marked, rapport, utvidet
 from src.hjerne import hendelser as hh
 from src.hjerne import simuler
 from src.panel import bygg, modell
 
 AV_NAA = list(simuler.HJERNE_EGENSKAPER_AV)
-NYE = ["panel.tidel", "rapport.utsikter", "rapport.omsvekst"]
+NYE = ["panel.tidel", "rapport.utsikter", "rapport.omsvekst"] + utvidet.RAPPORT_EGENSKAPER + utvidet.NYHET_EGENSKAPER
 
 
 def _panel_tidel(con) -> dict[str, tuple[list[str], list[int]]]:
@@ -49,6 +53,33 @@ def _rapporter(con) -> dict[str, list[tuple[str, dict]]]:
         r = dict(zip([c[0] for c in con.execute("SELECT * FROM rapporttall LIMIT 0").description], r))
         ut.setdefault(r["slug"], []).append((r["publisert"], r))
     return ut
+
+
+def _utvidet(con) -> tuple[dict[str, list[tuple[str, dict]]], dict[str, dict]]:
+    """(rapporter per selskap, utvidet tolkning per nyhetshendelse-nøkkel)."""
+    con.executescript(utvidet.SKJEMA)
+    rap: dict[str, list] = {}
+    for slug, publisert, data in con.execute("SELECT slug, publisert, data FROM utvidet_rapport ORDER BY publisert"):
+        rap.setdefault(slug, []).append((publisert, json.loads(data)))
+    nyh = {}
+    for hid, data in con.execute(
+            "SELECT h.id, u.data FROM utvidet_nyhet u JOIN nyheter n ON n.url = u.url "
+            "JOIN hendelser h ON h.kanonisk_nyhet_id = n.id"):
+        nyh[f"nyhet:{hid}"] = json.loads(data)
+    return rap, nyh
+
+
+def berik_utvidet(H, urap, unyh) -> None:
+    for h in H:
+        dag = h.publisert[:10]
+        liste = [(d, r) for d, r in urap.get(h.slug, []) if d < h.publisert]
+        siste = liste[-1] if liste else None
+        ny_nok = siste and (date.fromisoformat(dag) - date.fromisoformat(siste[0][:10])).days <= 120
+        h.egenskaper.update(utvidet.egenskaper_rapport(siste[1] if ny_nok else None))
+        if h.kilde == "nyhet":
+            h.egenskaper.update(utvidet.egenskaper_nyhet(unyh.get(h.nokkel)))
+        else:
+            h.egenskaper.update({k: "ikke nyhet" for k in utvidet.NYHET_EGENSKAPER})
 
 
 def berik(H, panel, rap) -> None:
@@ -95,11 +126,17 @@ def main() -> int:
         kurser = marked.last_kurser(con)
         H = hh.alle(con, kurser)
         berik(H, _panel_tidel(con), _rapporter(con))
+        urap, unyh = _utvidet(con)
+        berik_utvidet(H, urap, unyh)
+        dekning = sum(1 for h in H if h.egenskaper.get("rapport.margin") != "ingen rapport siste 120 d")
+        print(f"Utvidet: {sum(len(v) for v in urap.values())} rapporter, {len(unyh)} meldinger; "
+              f"{dekning} av {len(H)} hendelser har en utvidet rapport siste 120 d.", flush=True)
     print(f"{len(H)} hendelser, beriket på {time.time() - t0:.0f} s", flush=True)
     varianter = {"dagens": AV_NAA + NYE}
-    for f in [x for x in AV_NAA if x != "selskap.ask"]:  # ASK er et filter, ikke en egenskap
+    bare_utvidet = "--bare-utvidet" in sys.argv  # bare de nye parameterne fra src/utvidet.py (raskere)
+    for f in [x for x in AV_NAA if x != "selskap.ask" and not bare_utvidet]:  # ASK er et filter, ikke en egenskap
         varianter[f"+ {f}"] = [x for x in AV_NAA if x != f] + NYE
-    for f in NYE:
+    for f in [x for x in NYE if not bare_utvidet or x in utvidet.RAPPORT_EGENSKAPER + utvidet.NYHET_EGENSKAPER]:
         varianter[f"+ {f}"] = AV_NAA + [x for x in NYE if x != f]
     ut = {}
     for h in hor:
