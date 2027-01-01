@@ -1,0 +1,29 @@
+name: Verdi – kontroll mot historikk
+on:
+  push:
+    branches: [codex/verdi-utbytte]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  historikk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Last ned egen kopi av historikken
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download data-siste --pattern momentum.db.gz -D "$RUNNER_TEMP"
+          gzip -d "$RUNNER_TEMP/momentum.db.gz"
+      - run: pip install requests
+      - name: Sammenlign på skrivebeskyttet kopi
+        run: python -m src.verdi_test "$RUNNER_TEMP/momentum.db"
