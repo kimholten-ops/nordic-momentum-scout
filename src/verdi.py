@@ -7,9 +7,9 @@ import sqlite3
 import statistics
 import time
 from contextlib import closing
-from tempfile import TemporaryDirectory
 from datetime import datetime, timedelta
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from src import utbytte as u
 from src.config import TZ, env, ROOT, DATA_DIR
@@ -117,8 +117,15 @@ def kjor(con, na, send=None, *, kilde=None):
     dag = na.date().isoformat()
     rad = kilde.execute("SELECT data FROM utbytte_status WHERE id=1").fetchone()
     status = json.loads(rad[0]) if rad else {}
-    if status.get("oppdatert", "")[:10] != dag:
-        return {"status": "Venter på dagens utbyttedata"}
+    kildedag = status.get("oppdatert", "")[:10]
+    arkiv = kildedag != dag
+    if arkiv:
+        if not kildedag or kildedag > dag or les(con).get("oppdatert", "")[:10] >= kildedag:
+            return {"status": "Venter på dagens utbyttedata"}
+        # Første kjøring utenfor børsdag. Merk siste øyeblikksbilde og ikke endre varselnivåene.
+        dag = kildedag
+        na = datetime.fromisoformat(status["oppdatert"])
+        send = None
     q = {y: {**json.loads(data), "hentet": tid} for y, tid, data in kilde.execute(
         "SELECT yahoo,hentet,data FROM utbytte_kvalitet WHERE yahoo NOT LIKE 'FX:%'")}
     rader = [vurder(k, q.get(k["yahoo"], {}), na) for k in status["kandidater"]]
@@ -136,18 +143,18 @@ def kjor(con, na, send=None, *, kilde=None):
     with con:
         con.execute("CREATE TABLE IF NOT EXISTS verdi_status (id INTEGER PRIMARY KEY, data TEXT)")
         con.execute("CREATE TABLE IF NOT EXISTS verdi_logg (dag TEXT PRIMARY KEY, data TEXT)")
-        if any(r["status"] != "Utelatt" for r in rader):
+        if les(con).get("rader") and not any(r.get("kursdato") == dag for r in rader):
+            return {"status": "Ingen nye kurser"}
+        if not arkiv:
             kryss(con, rader, dag, send)
-        else:
-            # Helg eller fridag. Behold den daterte listen fra siste handelsdag.
-            if les(con).get("rader") and not any(r.get("kursdato") == dag for r in rader):
-                return {"status": "Ingen nye kurser"}
         data = dict(oppdatert=status["oppdatert"], rader=rader, test=test, telegram=bool(send))
         con.execute("INSERT OR REPLACE INTO verdi_status VALUES (1,?)", (json.dumps(data, allow_nan=False),))
         # Frys første gyldige liste per handelsdag for senere evaluering uten etterpåklokskap.
-        if any(r["status"] != "Utelatt" for r in rader):
+        if not arkiv and any(r["status"] != "Utelatt" for r in rader):
             con.execute("INSERT OR IGNORE INTO verdi_logg VALUES (?,?)",
                         (dag, json.dumps([r for r in rader if r["status"] != "Utelatt"])))
+    if arkiv:
+        return {"status": f"Viser historisk øyeblikksbilde fra {dag}"}
     return {"vurdert": len(rader), "innenfor": sum(r["status"] == "Innenfor" for r in rader), "test": test}
 
 
@@ -209,7 +216,7 @@ def hoved():
                     print(mappe / "Verdi.html")
                 if not args.daglig:
                     return
-                if "status" not in resultat or na.hour >= 23:
+                if (na.hour >= 21 and "status" not in resultat) or na.hour >= 23:
                     sist = na.date()
                 else:
                     sist = na.date() - timedelta(days=1)

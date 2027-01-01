@@ -2,6 +2,7 @@ import json
 import sqlite3
 import unittest
 from datetime import datetime, timedelta
+from contextlib import closing
 from unittest.mock import Mock, patch
 
 from src import utbytte as u, verdi as v
@@ -77,6 +78,13 @@ class VerdiTest(unittest.TestCase):
         c.execute("INSERT INTO utbytte_status VALUES (1,?,?)", (status, self.na.isoformat()))
         c.execute("INSERT INTO utbytte_kvalitet VALUES ('A.OL',?,?)", (self.q["hentet"], json.dumps(self.q)))
         with patch.object(u, "_symboler", return_value=["A.OL", "B.OL"]):
+            send = Mock()
+            with closing(sqlite3.connect(":memory:")) as arkiv:
+                resultat = v.kjor(arkiv, self.na + timedelta(days=1), send, kilde=c)
+                self.assertIn("historisk", resultat["status"])
+                self.assertEqual(v.les(arkiv)["oppdatert"], self.na.isoformat())
+                self.assertEqual(arkiv.execute("SELECT COUNT(*) FROM verdi_logg").fetchone()[0], 0)
+                send.assert_not_called()
             for _ in range(2):
                 self.assertEqual(v.kjor(c, self.na)["innenfor"], 1)
             self.assertIn("status", v.kjor(c, self.na + timedelta(days=1)))
