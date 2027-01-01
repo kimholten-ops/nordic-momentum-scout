@@ -203,6 +203,19 @@
   .ut-forslag h3 { margin:0 0 4px; font-size:18px; }
   .utelatt { color:var(--dempet); }
   .varselboks { background:var(--kort); border:1px solid var(--linje); border-radius:10px; padding:12px 14px; margin-top:10px; }
+  #verdi details.v-aksje { background:var(--kort); border:1px solid var(--linje); border-radius:12px; }
+  #verdi .v-aksje summary { cursor:pointer; padding:14px; display:grid; align-items:center; gap:10px;
+    grid-template-columns:minmax(160px,2fr) repeat(3,1fr); font-variant-numeric:tabular-nums; }
+  #verdi .v-aksje[open] summary { border-bottom:1px solid var(--linje); }
+  #verdi .v-aksje summary small { display:block; color:var(--dempet); font-weight:400; }
+  #verdi .v-aksje summary strong { overflow-wrap:anywhere; }
+  #verdi .v-aksje .v-info { padding:0 14px; }
+  #verdi input, #verdi select, #verdi label { max-width:100%; min-width:0; }
+  @media (max-width:660px) {
+    #verdi .v-aksje summary { grid-template-columns:repeat(3,minmax(0,1fr)); font-size:13px; gap:7px; }
+    #verdi .v-aksje summary strong { grid-column:1/-1; font-size:15px; }
+    #verdi .kpier { grid-template-columns:1fr 1fr; }
+  }
 </style>
 </head>
 <body>
@@ -222,6 +235,7 @@
   <section id="kandidater" hidden></section>
   <section id="aksjescore" hidden></section>
   <section id="utbytte" hidden></section>
+  <section id="verdi" hidden></section>
   <section id="laering" hidden></section>
   <section id="simulering" hidden></section>
   <section id="oversikt" hidden></section>
@@ -232,9 +246,10 @@
   <section id="drift" hidden></section>
 </main>
 
+<script src="verdi.js"></script>
 <script>
 "use strict";
-const FANER = [["utbytte","Utbytte"],["utvalg","Utvalg"],["kandidater","Kandidater"],["aksjescore","Aksjescore"],["laering","Læring"],["simulering","Simulering"],["oversikt","Oversikt"],["hjerne","Hjerne"],["handler","Innsidehandler"],["backtest","Backtest"],["nyheter","Nyheter"],["drift","Drift"]];
+const FANER = [["utbytte","Utbytte"],["verdi","Verdi"],["utvalg","Utvalg"],["kandidater","Kandidater"],["aksjescore","Aksjescore"],["laering","Læring"],["simulering","Simulering"],["oversikt","Oversikt"],["hjerne","Hjerne"],["handler","Innsidehandler"],["backtest","Backtest"],["nyheter","Nyheter"],["drift","Drift"]];
 const ROLLER = {ceo:"CEO",cfo:"CFO",styreleder:"Styreleder",styremedlem:"Styremedlem",ledelse:"Ledelse",naerstaaende:"Nærstående",ukjent:"Ukjent"};
 const RETNING = {kjop:"Kjøp",salg:"Salg",tildeling:"Tildeling",annet:"Annet"};
 let D = null;
@@ -1327,6 +1342,11 @@ async function start() {
   }
   document.getElementById("generert").textContent = "Oppdatert " + D.generert.replace("T", " ").slice(0, 16);
   utvalgFane(); kandidaterFane(); aksjescoreFane(); utbytteFane(); simuleringFane(); oversikt(); hjerneFane(); handlerFane(); backtestFane(); nyheterFane(); driftFane(); laeringFane();
+  try {
+    verdiFane(null, D.utbytte);
+  } catch (e) {
+    document.getElementById("verdi").textContent = "Kunne ikke lese prisgrunnlaget. Oppdater siden.";
+  }
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("sw.js").catch(() => {});
     const knapp = document.getElementById("varselknapp");

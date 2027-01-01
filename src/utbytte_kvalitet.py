@@ -26,7 +26,7 @@ from src.config import TZ
 SKJEMA = "CREATE TABLE IF NOT EXISTS utbytte_kvalitet (yahoo TEXT PRIMARY KEY, hentet TEXT NOT NULL, data TEXT NOT NULL)"
 MAKS_ALDER = timedelta(days=7)
 INFO_FELT = ("payoutRatio", "returnOnEquity", "profitMargins", "debtToEquity", "freeCashflow", "operatingCashflow",
-             "sharesOutstanding", "dividendRate", "trailingEps", "marketCap", "currency", "financialCurrency", "sector")
+             "sharesOutstanding", "dividendRate", "trailingEps", "bookValue", "marketCap", "currency", "financialCurrency", "sector")
 ROE_HOY, ROE_LAV = 0.15, 0.05
 
 

@@ -350,6 +350,9 @@ def tilbaketest(d: Data, fra: str, til: str, belop: float = BELOP, hver: int = 1
             kand = [v for y in univers if (v := vurder(d, y, m))]
             if modus == "hoyest_yield":
                 kand = [{**v, "poeng": v["yield"]} for v in kand]
+            elif modus == "verdi":
+                from src.verdi_test import historisk
+                kand = historisk(kand, d, forrige)
             elif modus == "tilfeldig":
                 kand = [{**v, "poeng": rng.random()} for v in kand]
             k = velg(kand, p, d, forrige, belop=p.kontanter)

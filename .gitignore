@@ -19,3 +19,6 @@ data/sjekk_vakt.txt
 # Innstillinger for denne PC-en (LOKAL_LLM=llamacpp osv.), se README «Qwen4 lokalt»
 lokal.env
 data/llama-server.log
+
+# Lokale prisvarsler og analyse. Skal aldri publiseres med site/.
+data/verdi/
