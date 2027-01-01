@@ -1,7 +1,7 @@
 // Service worker: web push-varsler og enkel frakoblet visning.
 // data.json hentes alltid fra nettet først (ferske tall), resten fra cache.
-const CACHE = "momentum-v1";
-const SKALL = ["./", "index.html", "manifest.webmanifest", "ikon-192.png"];
+const CACHE = "momentum-v2";
+const SKALL = ["./", "index.html", "verdi.js", "manifest.webmanifest", "ikon-192.png"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SKALL)).then(() => self.skipWaiting()));
