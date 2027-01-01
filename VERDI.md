@@ -56,3 +56,9 @@ Lokale sperrer omfatter blant annet fallende utbytte, årsanslag som tyder på k
 Begge aksjestrategier bruker samme sparebeløp, utbyttehistorikk og eksisterende simulator med valutakurser, kurtasje, glidning, kildeskatt og porteføljegrenser. Valg og simulert kjøp bygger på forrige månedsslutt. Kontanter kan bli stående uinvestert. Referansene bruker indeks- og fondskurser med modellens egne kostnadsforutsetninger.
 
 Utvalget kan være skjevt mot selskaper som fortsatt finnes. Vi mangler komplette historiske ASK- og sektorklassifiseringer, regnskapsversjoner og årsanslag. Testen sammenligner prisreglene med Utbyttes historiske grunnmodell. Begge avviker fra reglene som vurderes med ferske data. Den lokale loggen bevarer dagens første gyldige liste for senere etterprøving. Historiske utfall gir ingen sikker prognose.
+
+## Daglig kjøring i GitHub Actions
+
+Arbeidsflyten «Verdi – daglig vurdering» kjører etter at «Kurser og rapport» har fullført på standardgrenen. Den kan også startes manuelt. Den leser en separat databasekopi, kjører analysen i minnet og bruker Scouts eksisterende Telegram-chat ved nye passeringer. Ingen ny publisering av individuelle vurderinger. Overslaget i nettleseren og den valgfrie lokale analysen fungerer som før. La lokal Telegram-varsling stå av for å unngå dobbeltvarsling.
+
+For å gjenkjenne passeringer beholder jobben kun ticker, innenfor/utenfor og datoer i en kryptert GitHub Actions-cache. Nøkkelen avledes med HKDF fra botens token med egen kontekst for denne funksjonen og chatten. Ved bytte av token eller chat, eller slettet cache, starter den på nytt uten å varsle på første observasjon. Ved leveringsfeil kan den kjøres på nytt samme dag. Verdi har ingen skrivetilgang til porteføljen eller Scout-databasen.

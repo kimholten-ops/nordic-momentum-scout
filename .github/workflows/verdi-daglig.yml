@@ -1,0 +1,65 @@
+name: Verdi – daglig vurdering
+on:
+  workflow_run:
+    workflows: ["Kurser og rapport"]
+    types: [completed]
+  workflow_dispatch:
+  push:
+    branches: [claude/fase-0-news-alerts-6rwidd, codex/aktiver-verdi]
+    paths: [".github/workflows/verdi-daglig.yml", "src/verdi_daglig.py"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verdi-daglig-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  vurder:
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_branch == github.event.repository.default_branch &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install --quiet requests "cryptography>=43"
+      - name: Kontroller prisregler og varsling uten nettverkskall
+        run: python -m unittest discover -s tests -p 'test_verdi*.py'
+      - name: Les siste Scout-kopi
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download data-siste --pattern momentum.db.gz -D "$RUNNER_TEMP"
+          gzip -d "$RUNNER_TEMP/momentum.db.gz"
+      - name: Test på arbeidsgren uten Telegram
+        if: github.ref_name != github.event.repository.default_branch
+        run: python -m src.verdi_daglig "$RUNNER_TEMP/momentum.db"
+      - name: Hent krypterte varselnivåer
+        if: github.ref_name == github.event.repository.default_branch
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/verdi-nivaa.enc
+          key: verdi-nivaa-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            verdi-nivaa-v1-
+      - name: Vurder nye passeringer og varsle i Scout-chatten
+        if: github.ref_name == github.event.repository.default_branch
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python -m src.verdi_daglig "$RUNNER_TEMP/momentum.db" --nivaa "$RUNNER_TEMP/verdi-nivaa.enc"
+      - name: Behold bare krypterte varselnivåer
+        if: github.ref_name == github.event.repository.default_branch
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/verdi-nivaa.enc
+          key: verdi-nivaa-v1-${{ github.run_id }}-${{ github.run_attempt }}
